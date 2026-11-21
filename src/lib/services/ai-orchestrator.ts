@@ -5,11 +5,9 @@ import {
 import { resolveConfiguredGeminiKey } from "@/lib/ai-video";
 
 const GEMINI_TEXT_MODELS = [
-  "gemini-3.6-flash",
-  "gemini-3.5-flash",
-  "gemini-3-flash-preview",
   "gemini-2.5-flash",
   "gemini-2.0-flash",
+  "gemini-1.5-flash",
 ];
 
 async function callGeminiJsonOrText(
@@ -28,6 +26,7 @@ async function callGeminiJsonOrText(
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(6000),
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
@@ -173,13 +172,8 @@ export async function generateMeetingResponses(params: {
     }
   }
 
-  const results: Array<{
-    employee: AiEmployeeRecord;
-    content: string;
-    metadata?: MeetingMessageRecord["metadata"];
-  }> = [];
-
-  for (const emp of responders) {
+  const results = await Promise.all(
+    responders.map(async (emp) => {
     const prompt = `${emp.systemPrompt}
 
 Kamu sedang berada di AI Meeting Room bersama CEO dengan topik rapat: "${topic}".
@@ -260,12 +254,13 @@ Kembalikan JSON murni dengan format berikut:
       };
     }
 
-    results.push({
-      employee: emp,
-      content: replyText,
-      metadata,
-    });
-  }
+      return {
+        employee: emp,
+        content: replyText,
+        metadata,
+      };
+    })
+  );
 
   return results;
 }
