@@ -1,0 +1,28 @@
+<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="48" height="48" rx="12" fill="#0A0A0E" />
+  <defs>
+    <linearGradient id="nexoraFavGrad1" x1="6" y1="6" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stopColor="#818CF8" />
+      <stop offset="50%" stopColor="#6366F1" />
+      <stop offset="100%" stopColor="#4F46E5" />
+    </linearGradient>
+    <linearGradient id="nexoraFavGrad2" x1="42" y1="6" x2="6" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stopColor="#38BDF8" />
+      <stop offset="60%" stopColor="#818CF8" />
+      <stop offset="100%" stopColor="#C084FC" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M10 38V10C10 8.89543 10.8954 8 12 8H14C15.1046 8 16 8.89543 16 10V38C16 39.1046 15.1046 40 14 40H12C10.8954 40 10 39.1046 10 38Z"
+    fill="url(#nexoraFavGrad1)"
+  />
+  <path
+    d="M12.5 9.5L34.5 37.5C35.2 38.4 36.6 38.2 37 37.1L37.5 35.5C38 34 37.5 32 36.2 30.5L16.5 7.5C15.5 6.3 13.5 7 13 8.5L12.5 9.5Z"
+    fill="url(#nexoraFavGrad2)"
+  />
+  <path
+    d="M32 38V10C32 8.89543 32.8954 8 34 8H36C37.1046 8 38 8.89543 38 10V38C38 39.1046 37.1046 40 36 40H34C32.8954 40 32 39.1046 32 38Z"
+    fill="url(#nexoraFavGrad1)"
+  />
+  <circle cx="24" cy="24" r="3" fill="#38BDF8" />
+</svg>

@@ -1,0 +1,323 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ContentSource {
+  AI_GENERATED
+  MANUAL_UPLOAD
+}
+
+enum ContentStatus {
+  PROCESSING
+  READY
+  SCHEDULED
+  PUBLISHED
+  FAILED
+}
+
+enum IntegrationProvider {
+  REPLIZ
+  CUSTOM
+}
+
+enum PublishPlatform {
+  TIKTOK
+  SHOPEE
+}
+
+enum PublishStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum EmployeeDepartment {
+  CONTENT
+  MARKETING
+  IT
+}
+
+enum EmployeeStatus {
+  IDLE
+  WORKING
+  DEBUGGING
+  IN_MEETING
+  OFF_DUTY
+}
+
+enum LocationStatus {
+  AT_HOME
+  COMMUTING_TO_OFFICE
+  AT_OFFICE
+  COMMUTING_HOME
+}
+
+enum VehicleType {
+  MOTORCYCLE
+  CAR
+  BICYCLE
+  WALK
+}
+
+enum MeetingSenderType {
+  CEO
+  AI_EMPLOYEE
+}
+
+enum EmployeeActionType {
+  BRIEF_CREATED
+  CONTENT_GENERATED
+  VIDEO_SCHEDULED
+  MEETING_NOTE
+  BUG_DIAGNOSED
+  SYSTEM_CHECK
+  CLOCK_IN
+  CLOCK_OUT
+}
+
+enum ActivityStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum SystemLogLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+enum SystemLogSource {
+  CRON
+  REPLIZ
+  STORAGE
+  UI
+  API
+}
+
+enum ItTicketType {
+  BUG
+  FEATURE
+}
+
+enum ItTicketCategory {
+  FRONTEND
+  BACKEND
+  ARCHITECTURE
+  QA
+}
+
+enum ItTicketStatus {
+  OPEN
+  ANALYZING
+  IN_REVIEW
+  RESOLVED
+}
+
+model User {
+  id                String             @id @default(cuid())
+  email             String             @unique
+  name              String?
+  createdAt         DateTime           @default(now()) @map("created_at")
+  briefTemplates    BriefTemplate[]
+  contentItems      ContentItem[]
+  connectedAccounts ConnectedAccount[]
+
+  @@map("users")
+}
+
+model BriefTemplate {
+  id              String        @id @default(cuid())
+  userId          String        @map("user_id")
+  title           String
+  promptTemplate  String        @map("prompt_template") @db.Text
+  referenceImages Json          @default("[]") @map("reference_images")
+  videosPerRun    Int           @default(1) @map("videos_per_run")
+  intervalHours   Int           @default(6) @map("interval_hours")
+  isActive        Boolean       @default(true) @map("is_active")
+  lastRunAt       DateTime?     @map("last_run_at")
+  nextRunAt       DateTime?     @map("next_run_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentItems    ContentItem[]
+
+  @@index([userId])
+  @@index([isActive, nextRunAt])
+  @@map("brief_templates")
+}
+
+model ContentItem {
+  id              String         @id @default(cuid())
+  userId          String         @map("user_id")
+  briefTemplateId String?        @map("brief_template_id")
+  title           String
+  caption         String         @default("") @db.Text
+  videoUrl        String         @map("video_url")
+  thumbnailUrl    String?        @map("thumbnail_url")
+  source          ContentSource  @default(AI_GENERATED)
+  status          ContentStatus  @default(READY)
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  briefTemplate   BriefTemplate? @relation(fields: [briefTemplateId], references: [id], onDelete: SetNull)
+  publishLogs     PublishLog[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([source])
+  @@map("content_items")
+}
+
+model ConnectedAccount {
+  id                String              @id @default(cuid())
+  userId            String              @map("user_id")
+  provider          IntegrationProvider @default(REPLIZ)
+  platform          PublishPlatform
+  accountName       String              @map("account_name")
+  apiKey            String              @map("api_key")
+  externalAccountId String              @map("external_account_id")
+  isConnected       Boolean             @default(true) @map("is_connected")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publishLogs       PublishLog[]
+
+  @@index([userId])
+  @@index([platform])
+  @@map("connected_accounts")
+}
+
+model PublishLog {
+  id                 String           @id @default(cuid())
+  contentItemId      String           @map("content_item_id")
+  connectedAccountId String           @map("connected_account_id")
+  platform           PublishPlatform
+  status             PublishStatus    @default(PENDING)
+  scheduledAt        DateTime?        @map("scheduled_at")
+  publishedAt        DateTime?        @map("published_at")
+  responseLog        Json             @default("{}") @map("response_log")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  contentItem        ContentItem      @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  connectedAccount   ConnectedAccount @relation(fields: [connectedAccountId], references: [id], onDelete: Cascade)
+
+  @@index([contentItemId])
+  @@index([connectedAccountId])
+  @@map("publish_logs")
+}
+
+model AiEmployee {
+  id             String             @id @default(cuid())
+  name           String
+  nickname       String
+  role           String
+  department     EmployeeDepartment
+  avatarUrl      String             @map("avatar_url")
+  systemPrompt   String             @map("system_prompt") @db.Text
+  status         EmployeeStatus     @default(IDLE)
+  currentTask    String?            @map("current_task")
+  deskPosition   Json               @map("desk_position")
+  shiftStartHour Int                @default(12) @map("shift_start_hour")
+  shiftEndHour   Int                @default(20) @map("shift_end_hour")
+  locationStatus LocationStatus     @default(AT_OFFICE) @map("location_status")
+  homeLocation   Json               @map("home_location")
+  vehicle        VehicleType        @default(MOTORCYCLE)
+  isActive       Boolean            @default(true) @map("is_active")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  activities      EmployeeActivity[]
+  meetingMessages MeetingMessage[]
+  assignedTickets ItTicket[]
+
+  @@index([department])
+  @@index([status])
+  @@map("ai_employees")
+}
+
+model MeetingSession {
+  id             String           @id @default(cuid())
+  title          String
+  topic          String
+  participantIds Json             @default("[]") @map("participant_ids")
+  summary        String?          @db.Text
+  createdAt      DateTime         @default(now()) @map("created_at")
+  messages       MeetingMessage[]
+
+  @@map("meeting_sessions")
+}
+
+model MeetingMessage {
+  id         String            @id @default(cuid())
+  sessionId  String            @map("session_id")
+  senderType MeetingSenderType @map("sender_type")
+  employeeId String?           @map("employee_id")
+  content    String            @db.Text
+  metadata   Json              @default("{}")
+  createdAt  DateTime          @default(now()) @map("created_at")
+
+  session  MeetingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  employee AiEmployee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId])
+  @@map("meeting_messages")
+}
+
+model EmployeeActivity {
+  id              String             @id @default(cuid())
+  employeeId      String             @map("employee_id")
+  actionType      EmployeeActionType @map("action_type")
+  title           String
+  description     String             @db.Text
+  status          ActivityStatus     @default(COMPLETED)
+  relatedEntityId String?            @map("related_entity_id")
+  durationMs      Int?               @map("duration_ms")
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  employee AiEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([actionType])
+  @@index([status])
+  @@map("employee_activities")
+}
+
+model SystemLog {
+  id         String          @id @default(cuid())
+  level      SystemLogLevel  @default(INFO)
+  source     SystemLogSource
+  message    String
+  stackTrace String?         @map("stack_trace") @db.Text
+  isResolved Boolean         @default(false) @map("is_resolved")
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  @@index([level])
+  @@index([source])
+  @@index([isResolved])
+  @@map("system_logs")
+}
+
+model ItTicket {
+  id             String           @id @default(cuid())
+  title          String
+  type           ItTicketType     @default(BUG)
+  category       ItTicketCategory @default(BACKEND)
+  description    String           @db.Text
+  assignedToId   String           @map("assigned_to_id")
+  aiDiagnosis    String?          @map("ai_diagnosis") @db.Text
+  suggestedPatch String?          @map("suggested_patch") @db.Text
+  reviewNote     String?          @map("review_note") @db.Text
+  status         ItTicketStatus   @default(OPEN)
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  assignedTo AiEmployee @relation(fields: [assignedToId], references: [id], onDelete: Cascade)
+
+  @@index([assignedToId])
+  @@index([status])
+  @@map("it_tickets")
+}
