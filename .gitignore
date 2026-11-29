@@ -42,4 +42,6 @@ next-env.d.ts
 
 # temp files
 /tmp-reference-frames/
+.local-ai-platform-store.json
+
 
