@@ -26,8 +26,11 @@ import {
   Maximize2,
   RefreshCw,
   Download,
+  HardDrive,
+  ExternalLink,
 } from "lucide-react";
 import { synthesizeAndUploadMotionVideo } from "@/lib/client-video-renderer";
+import { formatDriveStreamUrl, parseGoogleDriveFileId } from "@/lib/google-drive-url";
 
 interface ContentItem {
   id: string;
@@ -140,7 +143,11 @@ function VideoCard({
         {!isLegacyPlaceholder && !videoFailed && (
           <video
             ref={videoRef}
-            src={item.videoUrl}
+            src={
+              parseGoogleDriveFileId(item.videoUrl)
+                ? formatDriveStreamUrl(item.videoUrl)
+                : item.videoUrl
+            }
             poster={item.thumbnailUrl || undefined}
             muted
             loop
@@ -286,6 +293,18 @@ function StorageContent() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [driveStatus, setDriveStatus] = useState<{
+    folderId: string;
+    folderUrl: string;
+    isConfigured: boolean;
+    authMethod: string;
+    serviceAccountEmail: string | null;
+    connection: {
+      success: boolean;
+      message: string;
+      folderName?: string;
+    } | null;
+  } | null>(null);
 
   // Upload Manual Modal
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -353,12 +372,18 @@ function StorageContent() {
 
   const loadStorageAndAccounts = useCallback(async () => {
     try {
-      const [sRes, aRes] = await Promise.all([
+      const [sRes, aRes, dRes] = await Promise.all([
         fetch("/api/storage"),
         fetch("/api/integrations"),
+        fetch("/api/storage/drive"),
       ]);
-      const [sData, aData] = await Promise.all([sRes.json(), aRes.json()]);
+      const [sData, aData, dData] = await Promise.all([
+        sRes.json(),
+        aRes.json(),
+        dRes.json(),
+      ]);
       setItems(sData.items || []);
+      setDriveStatus(dData || null);
       const connectedList: ConnectedAccount[] = (aData.accounts || []).filter(
         (a: ConnectedAccount) => a.isConnected
       );
@@ -415,7 +440,9 @@ function StorageContent() {
     e.preventDefault();
     setUploading(true);
     const toastId = toast.loading(
-      "Mengunggah video ke Supabase Storage & menyimpan ke ContentItem..."
+      driveStatus?.isConfigured
+        ? "Mengunggah video ke folder Google Drive..."
+        : "Mengunggah video & menyimpan ke ContentItem..."
     );
 
     try {
@@ -434,9 +461,12 @@ function StorageContent() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Gagal mengunggah video");
 
-      toast.success("Video berhasil diunggah ke Content Storage!", {
-        id: toastId,
-      });
+      toast.success(
+        data.storage === "google-drive"
+          ? "Video tersimpan di folder Google Drive!"
+          : "Video berhasil diunggah ke Content Storage!",
+        { id: toastId }
+      );
       setUploadOpen(false);
       setUploadFile(null);
       setUploadTitle("");
@@ -587,6 +617,36 @@ function StorageContent() {
             Arahkan kursor pada kartu untuk preview video otomatis, unggah video
             manual, atau distribusikan ke TikTok & Shopee melalui Repliz.
           </p>
+          {driveStatus && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10px] font-semibold ${
+                  driveStatus.isConfigured
+                    ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
+                    : "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30"
+                }`}
+              >
+                <HardDrive className="h-3 w-3" />
+                {driveStatus.isConfigured
+                  ? `Google Drive aktif (${driveStatus.authMethod})`
+                  : "Google Drive belum dikonfigurasi"}
+              </span>
+              <a
+                href={driveStatus.folderUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-indigo-300 hover:text-indigo-200"
+              >
+                Folder {driveStatus.folderId.slice(0, 8)}…
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              {driveStatus.serviceAccountEmail && (
+                <span className="text-[10px] text-zinc-500">
+                  Bagikan folder ke {driveStatus.serviceAccountEmail}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <button
@@ -710,7 +770,11 @@ function StorageContent() {
                 <div className="md:col-span-5">
                   <div className="aspect-[9/16] overflow-hidden rounded-2xl border border-white/10 bg-black">
                     <video
-                      src={publishItem.videoUrl}
+                      src={
+                        parseGoogleDriveFileId(publishItem.videoUrl)
+                          ? formatDriveStreamUrl(publishItem.videoUrl)
+                          : publishItem.videoUrl
+                      }
                       poster={publishItem.thumbnailUrl || undefined}
                       controls
                       playsInline
@@ -903,11 +967,11 @@ function StorageContent() {
               <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
                 <div>
                   <h2 className="text-lg font-bold text-white">
-                    Upload Video Manual ke Supabase Storage
+                    Upload Video Manual
                   </h2>
                   <p className="text-xs text-zinc-400">
-                    Unggah file video 9:16 dari perangkat lokal untuk disimpan
-                    dan dijadwalkan ke Repliz.
+                    Unggah file video 9:16 dari perangkat lokal. File disimpan ke
+                    folder Google Drive tujuan, lalu bisa dijadwalkan ke Repliz.
                   </p>
                 </div>
                 <button
@@ -935,7 +999,9 @@ function StorageContent() {
                         : "Klik untuk memilih file video dari komputer"}
                     </span>
                     <span className="mt-1 text-[11px] text-zinc-500">
-                      Otomatis tersimpan ke bucket Supabase Storage
+                      {driveStatus?.isConfigured
+                        ? "Otomatis tersimpan ke folder Google Drive"
+                        : "Google Drive belum aktif — video disimpan ke storage lokal/Supabase"}
                     </span>
                     <input
                       type="file"
@@ -1087,7 +1153,11 @@ function StorageContent() {
               </button>
               <div className="aspect-[9/16] w-full">
                 <video
-                  src={fullscreenItem.videoUrl}
+                  src={
+                    parseGoogleDriveFileId(fullscreenItem.videoUrl)
+                      ? formatDriveStreamUrl(fullscreenItem.videoUrl)
+                      : fullscreenItem.videoUrl
+                  }
                   controls
                   autoPlay
                   className="h-full w-full object-cover"

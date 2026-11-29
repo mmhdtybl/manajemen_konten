@@ -81,6 +81,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           url: uploaded.url,
           contentItemId,
+          bucket: uploaded.bucket,
+          driveFileId: uploaded.driveFileId || null,
+          driveViewUrl: uploaded.driveViewUrl || null,
         });
       }
 
@@ -110,8 +113,9 @@ export async function POST(req: NextRequest) {
         "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=600&auto=format&fit=crop&q=80";
 
       let finalVideoUrl = customVideoUrl;
+      let uploaded: Awaited<ReturnType<typeof uploadVideoToStorage>> | null = null;
       if (file && file.size > 0) {
-        const uploaded = await uploadVideoToStorage(
+        uploaded = await uploadVideoToStorage(
           file,
           file.name,
           file.type || "video/mp4"
@@ -144,7 +148,12 @@ export async function POST(req: NextRequest) {
 
         if (!error && insertedRow) {
           return NextResponse.json(
-            { item: mapContentFromDb(insertedRow), provider: "supabase" },
+            {
+              item: mapContentFromDb(insertedRow),
+              provider: "supabase",
+              storage: uploaded?.bucket || "url",
+              driveFileId: uploaded?.driveFileId || null,
+            },
             { status: 201 }
           );
         }
@@ -173,7 +182,14 @@ export async function POST(req: NextRequest) {
           },
         });
 
-        return NextResponse.json({ item }, { status: 201 });
+        return NextResponse.json(
+          {
+            item,
+            storage: uploaded?.bucket || "url",
+            driveFileId: uploaded?.driveFileId || null,
+          },
+          { status: 201 }
+        );
       }
 
       const now = new Date().toISOString();
@@ -195,7 +211,14 @@ export async function POST(req: NextRequest) {
       store.contentItems.unshift(newItem);
       writeLocalStore(store);
 
-      return NextResponse.json({ item: newItem }, { status: 201 });
+      return NextResponse.json(
+        {
+          item: newItem,
+          storage: uploaded?.bucket || "url",
+          driveFileId: uploaded?.driveFileId || null,
+        },
+        { status: 201 }
+      );
     }
 
     // 2. Jika dikirim sebagai JSON payload

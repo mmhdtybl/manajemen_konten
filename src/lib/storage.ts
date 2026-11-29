@@ -1,7 +1,15 @@
 import fs from "fs";
 import path from "path";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  DEFAULT_DRIVE_FOLDER_ID,
+  DEFAULT_DRIVE_FOLDER_URL,
+  getGoogleDriveConfig,
+  uploadFileToGoogleDrive,
+} from "@/lib/google-drive";
+import { formatDriveStreamUrl } from "@/lib/google-drive-url";
 
+export { DEFAULT_DRIVE_FOLDER_ID, DEFAULT_DRIVE_FOLDER_URL };
 export const REFERENCE_BUCKET = "reference-images";
 export const VIDEO_BUCKET = "content-videos";
 
@@ -10,6 +18,9 @@ export interface UploadResult {
   path: string;
   bucket: string;
   isMock?: boolean;
+  driveFileId?: string;
+  driveFolderId?: string;
+  driveViewUrl?: string;
 }
 
 async function ensureBucketExists(bucketName: string) {
@@ -98,7 +109,6 @@ export async function uploadVideoToStorage(
   fileName: string,
   contentType = "video/mp4"
 ): Promise<UploadResult> {
-  const supabase = await ensureBucketExists(VIDEO_BUCKET);
   const safeName = `${Date.now()}-${fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
   const filePath = `videos/${safeName}`;
 
@@ -107,6 +117,35 @@ export async function uploadVideoToStorage(
       ? file
       : Buffer.from(await (file as Blob).arrayBuffer());
 
+  // 1. Prioritas Utama: Jika Google Drive dikonfigurasi, simpan langsung ke Google Drive Folder
+  const driveConfig = getGoogleDriveConfig();
+  if (driveConfig.isConfigured) {
+    try {
+      const driveResult = await uploadFileToGoogleDrive({
+        buffer: body,
+        fileName: safeName,
+        mimeType: contentType,
+        folderId: driveConfig.folderId,
+      });
+
+      return {
+        url: formatDriveStreamUrl(driveResult.fileId),
+        path: `drive/${driveResult.fileId}`,
+        bucket: "google-drive",
+        driveFileId: driveResult.fileId,
+        driveFolderId: driveResult.folderId,
+        driveViewUrl: driveResult.viewUrl,
+      };
+    } catch (driveErr) {
+      console.error(
+        "[Storage] Upload ke Google Drive folder gagal, mencoba fallback ke storage sekunder:",
+        driveErr
+      );
+    }
+  }
+
+  // 2. Fallback: Supabase Storage (bucket: content-videos)
+  const supabase = await ensureBucketExists(VIDEO_BUCKET);
   if (supabase) {
     try {
       const { error } = await supabase.storage
