@@ -12,6 +12,7 @@ import {
   ContentItemRecord,
 } from "@/lib/prisma";
 import { uploadReferenceImage, uploadVideoToStorage } from "@/lib/storage";
+import { generateVideoCaptionWithGemini, VideoCaptionError } from "@/lib/ai-video";
 
 export async function POST(req: NextRequest) {
   try {
@@ -89,8 +90,21 @@ export async function POST(req: NextRequest) {
         (formData.get("title") as string)?.trim() ||
         file?.name.replace(/\.[^/.]+$/, "") ||
         "Manual Video Upload";
-      const caption = (formData.get("caption") as string)?.trim() || "";
+      let caption = (formData.get("caption") as string)?.trim() || "";
       const customVideoUrl = (formData.get("videoUrl") as string)?.trim();
+
+      // Jika caption kosong, AI membaca isi video sebelum item disimpan.
+      if (!caption && file && file.size > 0) {
+        try {
+          const generated = await generateVideoCaptionWithGemini(file, title);
+          caption = generated.caption;
+        } catch (error) {
+          const message = error instanceof VideoCaptionError
+            ? error.message
+            : "AI gagal membaca isi video.";
+          return NextResponse.json({ error: message }, { status: 422 });
+        }
+      }
       const thumbnailUrl =
         (formData.get("thumbnailUrl") as string)?.trim() ||
         "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=600&auto=format&fit=crop&q=80";

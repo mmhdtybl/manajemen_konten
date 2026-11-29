@@ -44,6 +44,17 @@ async function loadImageCorsSafe(
   });
 }
 
+export function selectMotionTreatment(
+  promptTemplate: string
+): "product" | "detail" | "lookbook" {
+  const direction = promptTemplate.toLowerCase();
+  if (/serum|skincare|kulit|produk|unboxing|review/.test(direction)) {
+    return "product";
+  }
+  if (/detail|close|tekstur|fabric/.test(direction)) return "detail";
+  return "lookbook";
+}
+
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
@@ -139,8 +150,8 @@ export async function synthesizeAndUploadMotionVideo(params: {
   if (loadedEntries.length === 0) return null;
   const loadedImages = loadedEntries.map((e) => e.img);
 
-  const W = 720;
-  const H = 1280;
+  const W = 1080;
+  const H = 1920;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -148,10 +159,10 @@ export async function synthesizeAndUploadMotionVideo(params: {
   if (!ctx) return null;
 
   const mimeCandidates = [
+    "video/mp4",
     "video/webm;codecs=vp9",
     "video/webm;codecs=vp8",
     "video/webm",
-    "video/mp4",
   ];
   const selectedMime =
     mimeCandidates.find(
@@ -168,7 +179,7 @@ export async function synthesizeAndUploadMotionVideo(params: {
   const chunks: BlobPart[] = [];
   const recorder = new MediaRecorder(stream, {
     mimeType: selectedMime,
-    videoBitsPerSecond: 4_200_000,
+    videoBitsPerSecond: 12_000_000,
   });
 
   recorder.ondataavailable = (e) => {
@@ -183,14 +194,76 @@ export async function synthesizeAndUploadMotionVideo(params: {
 
   recorder.start(100);
 
-  // Durasi render 6 detik @ 30fps (180 frame) merepresentasikan 4 babak koreografi lookbook
-  const durationMs = 6000;
+  // 15 detik @ 30fps: sinkron dengan durasi brief dan gerakan lookbook lebih halus.
+  const durationMs = 15000;
   const fps = 30;
   const totalFrames = Math.round((durationMs / 1000) * fps);
   const varOffset = params.variationIndex ?? 0;
+  const treatment = selectMotionTreatment(params.promptTemplate);
 
   // 4 babak sekuens aksi lookbook (0-3s walk back, 3-6s pose, 6-11s showcase turn, 11-15s walk forward)
-  const totalBeats = Math.max(4, loadedImages.length);
+  const totalBeats = 4;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#09090B";
+  ctx.fillRect(0, 0, W, H);
+
+  const thumbnailImg = loadedImages[0];
+  drawFullBleed9x16(ctx, thumbnailImg, W, H, {
+    scale: 1.04 + (varOffset % 3) * 0.025,
+    offsetX: ((varOffset % 3) - 1) * 18,
+    offsetY: 0,
+    alpha: 1,
+  });
+
+  const vignette = ctx.createRadialGradient(
+    W / 2,
+    H / 2,
+    W * 0.38,
+    W / 2,
+    H / 2,
+    H * 0.65
+  );
+  vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vignette.addColorStop(1, "rgba(0, 0, 0, 0.18)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, W, H);
+
+  const thumbnailBlob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.92)
+  );
+  if (thumbnailBlob) {
+    const thumbnailFile = new File(
+      [thumbnailBlob],
+      `ai-thumbnail-${params.contentItemId}-${varOffset}.jpg`,
+      { type: "image/jpeg" }
+    );
+    const thumbnailForm = new FormData();
+    thumbnailForm.append("type", "reference");
+    thumbnailForm.append("files", thumbnailFile);
+    try {
+      const thumbnailRes = await fetch("/api/storage/upload", {
+        method: "POST",
+        body: thumbnailForm,
+      });
+      if (thumbnailRes.ok) {
+        const thumbnailData = await thumbnailRes.json();
+        const thumbnailUrl = thumbnailData?.urls?.[0];
+        if (typeof thumbnailUrl === "string" && thumbnailUrl) {
+          await fetch("/api/storage", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: params.contentItemId,
+              thumbnailUrl,
+            }),
+          });
+        }
+      }
+    } catch {
+      // Video tetap dapat disimpan meskipun pembuatan thumbnail gagal.
+    }
+  }
 
   for (let frame = 0; frame < totalFrames; frame++) {
     const progress = frame / totalFrames; // 0..1
@@ -203,10 +276,9 @@ export async function synthesizeAndUploadMotionVideo(params: {
     ctx.fillStyle = "#09090B";
     ctx.fillRect(0, 0, W, H);
 
-    const currImg =
-      loadedImages[(beatIndex + varOffset) % loadedImages.length];
-    const nextImg =
-      loadedImages[(beatIndex + 1 + varOffset) % loadedImages.length];
+    // Foto referensi terpisah (top, pants, shoes) bukan pose berurutan.
+    // Gunakan satu foto utama penuh sebagai basis agar tidak terjadi ganti model/outfit/lat ar.
+    const currImg = loadedImages[0];
 
     // Koreografi 4 babak sesuai prompt OOTD lookbook:
     // Beat 0 (0-3s): Subjek mundur ke tengah frame hingga full-body terlihat (scale 1.14 -> 1.0)
@@ -219,7 +291,23 @@ export async function synthesizeAndUploadMotionVideo(params: {
     let persp = 0;
 
     const beatMod = beatIndex % 4;
-    if (beatMod === 0) {
+    if (treatment === "product") {
+      if (beatMod === 0) {
+        scale = 1.18 - smoothT * 0.1;
+      } else if (beatMod === 1) {
+        scale = 1.08 + smoothT * 0.18;
+        offsetY = smoothT * 24;
+      } else if (beatMod === 2) {
+        scale = 1.26 - smoothT * 0.08;
+        offsetX = Math.sin(beatT * Math.PI) * 18;
+      } else {
+        scale = 1.12 + Math.sin(beatT * Math.PI) * 0.04;
+      }
+    } else if (treatment === "detail") {
+      scale = 1.16 + beatMod * 0.08 + smoothT * 0.06;
+      offsetY = (beatMod - 1.5) * 28;
+      offsetX = Math.sin(beatT * Math.PI) * 12;
+    } else if (beatMod === 0) {
       scale = 1.14 - smoothT * 0.13;
       offsetY = (1 - smoothT) * 22;
     } else if (beatMod === 1) {
@@ -243,18 +331,6 @@ export async function synthesizeAndUploadMotionVideo(params: {
       alpha: 1,
       horizontalPerspective: persp,
     });
-
-    // Cross-dissolve mulus ke gambar berikutnya pada 20% akhir babak jika ada > 1 frame
-    if (loadedImages.length > 1 && beatT > 0.78 && beatIndex < totalBeats - 1) {
-      const fadeAlpha = easeInOutCubic((beatT - 0.78) / 0.22);
-      drawFullBleed9x16(ctx, nextImg, W, H, {
-        scale: 1.04,
-        offsetX: 0,
-        offsetY: 0,
-        alpha: fadeAlpha,
-        horizontalPerspective: 0,
-      });
-    }
 
     // Sentuhan natural studio vignette yang sangat tipis agar pencahayaan menyatu
     const vignette = ctx.createRadialGradient(
@@ -295,7 +371,8 @@ export async function synthesizeAndUploadMotionVideo(params: {
   );
 
   const formData = new FormData();
-  formData.append("kind", "video");
+  formData.append("type", "generated_video");
+  formData.append("contentItemId", params.contentItemId);
   formData.append("file", file);
 
   const uploadRes = await fetch("/api/storage/upload", {

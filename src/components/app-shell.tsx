@@ -25,6 +25,9 @@ import {
   TerminalSquare,
   Activity,
   Clock,
+  Video,
+  Calendar,
+  Settings,
 } from "lucide-react";
 
 const WORKSPACE_ITEMS = [
@@ -84,9 +87,34 @@ const VIRTUAL_COMPANY_ITEMS = [
 
 const SECONDARY_ITEMS = [
   {
+    href: "/konten",
+    label: "Manajemen Konten",
+    description: "Katalog & Status Konten Manual",
+    icon: Video,
+  },
+  {
     href: "/produksi",
-    label: "Pipeline Produksi Klasik",
+    label: "Pipeline Produksi",
+    description: "Pool Tugas Shoot, Edit & Review",
     icon: Layers,
+  },
+  {
+    href: "/kalender",
+    label: "Kalender Konten",
+    description: "Jadwal Publikasi Bulanan",
+    icon: Calendar,
+  },
+  {
+    href: "/dashboard",
+    label: "Ringkasan Klasik",
+    description: "Metrik & Progres Pipeline",
+    icon: LayoutDashboard,
+  },
+  {
+    href: "/pengaturan",
+    label: "Pengaturan Akun",
+    description: "Profil & Keamanan Akun",
+    icon: Settings,
   },
 ];
 
@@ -124,17 +152,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  const allNavs = [...VIRTUAL_COMPANY_ITEMS, ...WORKSPACE_ITEMS];
+  const allNavs = [
+    ...VIRTUAL_COMPANY_ITEMS,
+    ...WORKSPACE_ITEMS,
+    ...SECONDARY_ITEMS,
+    {
+      href: "/konten/baru",
+      label: "Buat Konten Baru",
+      description: "Formulir Tambah Konten",
+      icon: Plus,
+    },
+  ];
   const currentNav =
     allNavs.find((item) =>
       "exact" in item && item.exact
         ? pathname === item.href
         : item.href === "/"
         ? pathname === "/"
-        : pathname.startsWith(item.href)
-    ) || WORKSPACE_ITEMS[0];
+        : pathname === item.href || pathname.startsWith(`${item.href}/`)
+    ) || {
+      href: pathname,
+      label: "Workspace",
+      description: "Nexora Studio",
+      icon: LayoutDashboard,
+    };
 
   const isVirtualCompanySection = pathname.startsWith("/office");
+  const sectionLabel = isVirtualCompanySection
+    ? "Virtual Company"
+    : SECONDARY_ITEMS.some(
+        (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+      )
+    ? "Menu Klasik"
+    : "Workspace";
 
   return (
     <div className="flex min-h-screen bg-[#09090B] text-zinc-100">
@@ -271,20 +321,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
           {SECONDARY_ITEMS.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname.startsWith(item.href);
+            const isActive =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 title={collapsed ? item.label : undefined}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                className={`group relative flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition ${
                   isActive
-                    ? "bg-white/10 text-white"
+                    ? "bg-white/10 text-white font-semibold shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]"
                     : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0 text-zinc-400" />
-                {!collapsed && <span>{item.label}</span>}
+                <Icon
+                  className={`h-4 w-4 shrink-0 transition-colors ${
+                    isActive ? "text-emerald-400" : "text-zinc-400 group-hover:text-zinc-200"
+                  }`}
+                />
+                {!collapsed && (
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate leading-none">{item.label}</p>
+                    <p className="mt-1 truncate text-[10px] font-normal text-zinc-500">
+                      {item.description}
+                    </p>
+                  </div>
+                )}
               </Link>
             );
           })}
@@ -327,7 +389,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* Breadcrumb */}
           <div className="flex items-center gap-2 text-sm">
             <span className="text-xs font-medium text-zinc-500">
-              {isVirtualCompanySection ? "Virtual Company" : "Workspace"}
+              {sectionLabel}
             </span>
             <ChevronRight className="h-3.5 w-3.5 text-zinc-600" />
             <span className="font-semibold text-zinc-100">

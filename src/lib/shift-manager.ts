@@ -1,9 +1,9 @@
 import { AiEmployeeRecord } from "@/lib/prisma";
 
 export const HQ_MAP_COORD = {
-  label: "Nexora Studio HQ (SCBD Tower)",
-  x: 50,
-  y: 50,
+  label: "Nexora Studio HQ (Kota Magelang)",
+  x: 52,
+  y: 48,
 };
 
 export interface ComputedShiftState {

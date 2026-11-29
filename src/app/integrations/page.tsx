@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect, useState, useCallback } from "react";
 import { motion } from "framer-motion";
@@ -10,11 +10,10 @@ import {
   RefreshCw,
   CheckCircle2,
   XCircle,
-  Plus,
   Trash2,
   ShieldCheck,
   KeyRound,
-  Layers,
+  ExternalLink,
   Sparkles,
   Save,
 } from "lucide-react";
@@ -87,12 +86,14 @@ interface ConnectedAccount {
   createdAt: string;
 }
 
+const OAUTH_PENDING_KEY = "repliz_oauth_pending";
+
 export default function IntegrationsPage() {
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Repliz API Key Input & Connection Test State
-  const [apiKey, setApiKey] = useState("rplz_live_98a7bc65d4e3f2a1");
+  const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -114,12 +115,9 @@ export default function IntegrationsPage() {
     message: string;
   } | null>(null);
 
-  // Manual Account Form State
-  const [manualName, setManualName] = useState("");
-  const [manualPlatform, setManualPlatform] = useState<"TIKTOK" | "SHOPEE">(
-    "TIKTOK"
-  );
-  const [addingManual, setAddingManual] = useState(false);
+  const [connectingPlatform, setConnectingPlatform] = useState<
+    "TIKTOK" | "SHOPEE" | null
+  >(null);
 
   const loadAccounts = useCallback(async () => {
     try {
@@ -213,6 +211,74 @@ export default function IntegrationsPage() {
     loadAccounts();
   }, [loadAccounts]);
 
+  // Kembali dari TikTok/Shopee dengan ?code=... → selesaikan koneksi lewat Repliz
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const pending = sessionStorage.getItem(OAUTH_PENDING_KEY);
+    if (!code || !pending) return;
+    sessionStorage.removeItem(OAUTH_PENDING_KEY);
+    window.history.replaceState(null, "", window.location.pathname);
+    const { platform, apiKey: savedKey } = JSON.parse(pending) as {
+      platform: "TIKTOK" | "SHOPEE";
+      apiKey: string;
+    };
+    setApiKey(savedKey);
+
+    const toastId = toast.loading(`Menghubungkan akun ${platform}...`);
+    fetch("/api/integrations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "CONNECT_OAUTH",
+        apiKey: savedKey,
+        platform,
+        code,
+      }),
+    })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Gagal menghubungkan akun");
+        setAccounts(data.accounts || []);
+        toast.success(`Akun ${platform} berhasil terhubung!`, { id: toastId });
+      })
+      .catch((err) =>
+        toast.error(err instanceof Error ? err.message : "Gagal menghubungkan", {
+          id: toastId,
+        })
+      );
+  }, []);
+
+  async function handleConnectPlatform(platform: "TIKTOK" | "SHOPEE") {
+    if (!apiKey.trim()) {
+      toast.error("Isi AccessKey:SecretKey Repliz terlebih dahulu");
+      return;
+    }
+    setConnectingPlatform(platform);
+    try {
+      const res = await fetch("/api/integrations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "AUTHORIZE",
+          apiKey,
+          platform,
+          redirect: `${window.location.origin}/integrations`,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Gagal membuka otorisasi");
+      sessionStorage.setItem(
+        OAUTH_PENDING_KEY,
+        JSON.stringify({ platform, apiKey })
+      );
+      window.location.href = data.url;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menghubungkan");
+      setConnectingPlatform(null);
+    }
+  }
+
   async function handleTestConnection() {
     if (!apiKey.trim()) {
       toast.error("Masukkan API Key Repliz terlebih dahulu");
@@ -281,41 +347,6 @@ export default function IntegrationsPage() {
       );
     } finally {
       setSyncing(false);
-    }
-  }
-
-  async function handleAddManualAccount(e: React.FormEvent) {
-    e.preventDefault();
-    if (!manualName.trim() || !apiKey.trim()) {
-      toast.error("Nama akun dan API Key wajib diisi");
-      return;
-    }
-
-    setAddingManual(true);
-    try {
-      const res = await fetch("/api/integrations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "ADD_MANUAL",
-          apiKey,
-          platform: manualPlatform,
-          accountName: manualName,
-          provider: "REPLIZ",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal menambah akun");
-
-      toast.success(
-        `Akun ${manualPlatform} "${manualName}" berhasil dihubungkan!`
-      );
-      setManualName("");
-      await loadAccounts();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal menambah akun");
-    } finally {
-      setAddingManual(false);
     }
   }
 
@@ -572,7 +603,7 @@ export default function IntegrationsPage() {
           {/* API Key Input with Show/Hide */}
           <div>
             <label className="block text-xs font-semibold text-zinc-300">
-              Repliz API Key
+              Repliz Access Key : Secret Key
             </label>
             <div className="mt-1.5 flex items-center gap-2">
               <div className="relative flex-1">
@@ -581,7 +612,7 @@ export default function IntegrationsPage() {
                   type={showKey ? "text" : "password"}
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="Masukkan Repliz Live / Sandbox API Key..."
+                  placeholder="AccessKey:SecretKey (Repliz â†’ Settings â†’ Public API)"
                   className="w-full rounded-xl border border-white/10 bg-[#09090B] py-2.5 pl-10 pr-10 font-mono text-xs text-white placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
                 />
                 <button
@@ -650,80 +681,54 @@ export default function IntegrationsPage() {
           </div>
         </div>
 
-        {/* Right 5 cols: Add Specific Account / Custom Provider */}
+        {/* Right 5 cols: Hubungkan akun via Repliz */}
         <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-[#111113] p-6 lg:col-span-5">
           <div className="flex items-center gap-2.5">
-            <Layers className="h-4 w-4 text-indigo-400" />
+            <ExternalLink className="h-4 w-4 text-indigo-400" />
             <h3 className="text-sm font-bold text-white">
-              Tambah Akun Toko Manual
+              Hubungkan Akun TikTok & Shopee
             </h3>
           </div>
           <p className="text-xs text-zinc-400">
-            Daftarkan akun TikTok Shop atau Shopee Video tambahan secara
-            spesifik ke dalam daftar distribusi Repliz.
+            Login ke akun TikTok atau Shopee Anda langsung di Repliz. Setelah
+            selesai, kembali ke sini dan klik Sinkronisasi — nama akun terisi
+            otomatis.
           </p>
 
-          <form onSubmit={handleAddManualAccount} className="space-y-3.5">
-            <div>
-              <label className="block text-xs font-semibold text-zinc-300">
-                Pilih Platform
-              </label>
-              <div className="mt-1.5 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setManualPlatform("TIKTOK")}
-                  className={`rounded-xl border py-2 text-xs font-bold transition ${
-                    manualPlatform === "TIKTOK"
-                      ? "border-cyan-400 bg-cyan-500/15 text-cyan-300"
-                      : "border-white/10 bg-[#09090B] text-zinc-400"
-                  }`}
-                >
-                  TikTok Shop
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setManualPlatform("SHOPEE")}
-                  className={`rounded-xl border py-2 text-xs font-bold transition ${
-                    manualPlatform === "SHOPEE"
-                      ? "border-[#EE4D2D] bg-[#EE4D2D]/20 text-[#ff7659]"
-                      : "border-white/10 bg-[#09090B] text-zinc-400"
-                  }`}
-                >
-                  Shopee Video
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-zinc-300">
-                Username / Nama Toko
-              </label>
-              <input
-                type="text"
-                required
-                value={manualName}
-                onChange={(e) => setManualName(e.target.value)}
-                placeholder={
-                  manualPlatform === "TIKTOK"
-                    ? "@namatoko.official"
-                    : "Nama Toko Official Shopee"
-                }
-                className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#09090B] px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-
+          <div className="grid grid-cols-2 gap-2">
             <button
-              type="submit"
-              disabled={addingManual}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 py-2.5 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/25"
+              type="button"
+              onClick={() => handleConnectPlatform("TIKTOK")}
+              disabled={connectingPlatform !== null}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 py-2.5 text-xs font-bold text-cyan-300 transition hover:bg-cyan-500/25 disabled:opacity-50"
             >
-              <Plus className="h-3.5 w-3.5" />
               <span>
-                {addingManual ? "Menambahkan..." : "Tambahkan ke Daftar Akun"}
+                {connectingPlatform === "TIKTOK"
+                  ? "Membuka TikTok..."
+                  : "Hubungkan TikTok"}
               </span>
+              <ExternalLink className="h-3.5 w-3.5" />
             </button>
-          </form>
-        </div>
+            <button
+              type="button"
+              onClick={() => handleConnectPlatform("SHOPEE")}
+              disabled={connectingPlatform !== null}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-[#EE4D2D] bg-[#EE4D2D]/20 py-2.5 text-xs font-bold text-[#ff7659] transition hover:bg-[#EE4D2D]/30 disabled:opacity-50"
+            >
+              <span>
+                {connectingPlatform === "SHOPEE"
+                  ? "Membuka Shopee..."
+                  : "Hubungkan Shopee"}
+              </span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <p className="text-[11px] text-zinc-500">
+            Anda akan diarahkan langsung ke halaman login TikTok / Shopee, lalu
+            otomatis kembali ke sini. Butuh paket Repliz Gold+ dan kolom
+            AccessKey:SecretKey terisi.
+          </p>        </div>
       </div>
 
       {/* Synchronized TikTok & Shopee Accounts List */}
@@ -836,3 +841,6 @@ export default function IntegrationsPage() {
     </div>
   );
 }
+
+
+

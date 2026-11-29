@@ -108,6 +108,72 @@ interface GeminiDirectorOutput {
   scenePrompts: string[];
 }
 
+export class VideoCaptionError extends Error {}
+
+/** Membaca isi video langsung dengan Gemini Vision lalu membuat metadata sosial. */
+export async function generateVideoCaptionWithGemini(
+  file: File,
+  requestedTitle?: string
+): Promise<{ title: string; caption: string }> {
+  const settings = getAISettings();
+  const apiKey = settings.apiKey?.trim();
+  if (!apiKey) {
+    throw new VideoCaptionError("API key Gemini belum diatur di AI Settings.");
+  }
+  if (file.size === 0) throw new VideoCaptionError("File video kosong.");
+  if (file.size > 50 * 1024 * 1024) {
+    throw new VideoCaptionError("Video lebih dari 50 MB. Pakai video yang lebih kecil agar AI bisa membacanya.");
+  }
+
+  const bytes = await file.arrayBuffer();
+  const data = Buffer.from(bytes).toString("base64");
+  const mimeType = file.type || "video/mp4";
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-3-flash-preview"];
+  const prompt = `Kamu copywriter fashion TikTok/Shopee. Video ini adalah promosi OUTFIT, bukan profil orang yang memakainya.
+Fokus hanya pada pakaian dan styling yang terlihat: jenis atasan/bawahan/outer/sepatu, warna, bahan, potongan, detail, dan kesan pemakaian.
+Jangan mendeskripsikan wajah, tubuh, umur, atau kecantikan model. Sebut "outfit ini" atau "look ini", bukan "wanita cantik".
+Gaya bahasa santai, enak dibaca, seperti caption jualan, bukan laporan baku.
+Balas JSON murni:
+{"title":"judul outfit maksimal 60 karakter","caption":"2-4 kalimat promosi outfit sesuai yang terlihat, sebutkan detail outfit, tutup dengan CTA cek keranjang, lalu 5 hashtag fashion"}
+Jangan mengarang item yang tidak terlihat. ${requestedTitle ? `Judul pengguna: "${requestedTitle}".` : ""}`;
+
+  let lastError = "Gemini tidak memberi jawaban.";
+  for (const model of models) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType, data } }] }],
+            generationConfig: { responseMimeType: "application/json", temperature: 0.4 },
+          }),
+        }
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        lastError = result?.error?.message || `Gemini ${model} menolak video (${response.status}).`;
+        continue;
+      }
+      const raw = result?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const parsed = JSON.parse(raw.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim());
+      if (parsed.title && parsed.caption) {
+        const caption = String(parsed.caption)
+          .replace(/\b(wanita|perempuan|cewek|model)\s+(cantik|anggun|menawan|seksi)\b/gi, "look ini")
+          .replace(/\b(wajah|paras|kulit|tubuh|bentuk badan)\b[^.!?]*[.!?]?/gi, "")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+        return { title: String(parsed.title).slice(0, 80), caption };
+      }
+      lastError = "Jawaban AI tidak berisi caption.";
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : lastError;
+    }
+  }
+  throw new VideoCaptionError(lastError);
+}
+
 /**
  * Menggunakan Gemini 2.5 Flash / Gemini 2.0 Flash Vision untuk:
  * 1. Menganalisis semua foto referensi (baju, celana, sepatu, lokasi, produk)
@@ -368,7 +434,7 @@ async function tryGenerateKeyframesWithGeminiImageGen(
     const scenePrompt = promptsToGenerate[i];
     const parts: Array<Record<string, unknown>> = [
       {
-        text: `Generate a high-resolution photorealistic vertical 9:16 portrait image (no text, no watermarks, no borders).
+        text: `Generate a high-resolution photorealistic vertical 9:16 portrait image, at least 1080x1920 (no text, no watermarks, no borders).
 Strictly use the exact outfit/product items and background location shown in the attached reference image(s).
 Scene instruction: ${scenePrompt}`,
       },
@@ -441,45 +507,77 @@ Scene instruction: ${scenePrompt}`,
 async function tryGenerateWithFalAi(
   apiKey: string,
   model: string,
-  input: AIVideoGenerationInput
-): Promise<string | null> {
+  input: AIVideoGenerationInput,
+  resolvedRefs: ResolvedImage[]
+): Promise<{ videoUrl: string | null; errorReason?: string }> {
   try {
-    const endpoint = model || "fal-ai/kling-video/v1.6/standard/image-to-video";
-    const payload: Record<string, unknown> = {
-      prompt: input.promptTemplate,
-      aspect_ratio: "9:16",
+    const endpoint = model.startsWith("fal-ai/")
+      ? model
+      : "fal-ai/kling-video/v1.6/standard/image-to-video";
+    const ref = resolvedRefs[0];
+    if (!ref) {
+      return { videoUrl: null, errorReason: "Fal.ai butuh minimal 1 foto referensi." };
+    }
+    const headers = {
+      Authorization: `Key ${apiKey}`,
+      "Content-Type": "application/json",
     };
-    if (input.referenceImages?.[0]) {
-      payload.image_url = input.referenceImages[0];
+
+    // Kling image-to-video mengikuti rasio foto; durasi hanya "5" atau "10".
+    const submit = await fetch(`https://queue.fal.run/${endpoint}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        prompt: input.promptTemplate,
+        image_url: `data:${ref.mimeType};base64,${ref.base64}`,
+        duration: "5",
+      }),
+    });
+    const job = await submit.json().catch(() => ({}));
+    if (!submit.ok || !job.status_url || !job.response_url) {
+      return {
+        videoUrl: null,
+        errorReason: `Fal.ai menolak request (${submit.status}): ${
+          typeof job?.detail === "string" ? job.detail : JSON.stringify(job?.detail ?? job)
+        }`.slice(0, 300),
+      };
     }
 
-    const res = await fetch(`https://fal.run/${endpoint}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Key ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
+    for (let attempt = 0; attempt < 90; attempt++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const status = await (await fetch(job.status_url, { headers })).json();
+      if (status.status === "COMPLETED") break;
+      if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
+        return { videoUrl: null, errorReason: `Fal.ai gagal: ${status.status}` };
+      }
+      if (attempt === 89) {
+        return { videoUrl: null, errorReason: "Fal.ai timeout (>6 menit)." };
+      }
+    }
 
-    if (!res.ok) return null;
-    const data = await res.json();
-    const remoteUrl = data?.video?.url || data?.output?.url;
-    if (!remoteUrl) return null;
+    const resultRes = await fetch(job.response_url, { headers });
+    const result = await resultRes.json();
+    const remoteUrl = result?.video?.url;
+    if (!resultRes.ok || !remoteUrl) {
+      return {
+        videoUrl: null,
+        errorReason: `Fal.ai tidak mengembalikan video: ${JSON.stringify(result?.detail ?? result).slice(0, 200)}`,
+      };
+    }
 
     const vidRes = await fetch(remoteUrl);
-    if (vidRes.ok) {
-      const buf = Buffer.from(await vidRes.arrayBuffer());
-      const uploaded = await uploadVideoToStorage(
-        buf,
-        `fal-${Date.now()}.mp4`,
-        "video/mp4"
-      );
-      return uploaded.url;
-    }
-    return remoteUrl;
-  } catch {
-    return null;
+    if (!vidRes.ok) return { videoUrl: remoteUrl };
+    const uploaded = await uploadVideoToStorage(
+      Buffer.from(await vidRes.arrayBuffer()),
+      `fal-${Date.now()}.mp4`,
+      "video/mp4"
+    );
+    return { videoUrl: uploaded.url };
+  } catch (err) {
+    return {
+      videoUrl: null,
+      errorReason: err instanceof Error ? err.message : "Fal.ai request error",
+    };
   }
 }
 
@@ -564,6 +662,11 @@ export async function generateSingleAIVideo(
     apiKey && settings.provider === "BUILTIN_MOTION"
       ? "GEMINI_VEO"
       : settings.provider || "GEMINI_VEO";
+  const falKey = (
+    process.env.FAL_KEY ||
+    (settings.provider === "FAL_AI" ? settings.apiKey : "") ||
+    ""
+  ).trim();
   const model = settings.model || "veo-2.0-generate-001";
 
   const idx = (input.variationIndex ?? 0) % VARIATION_STYLES.length;
@@ -606,7 +709,7 @@ export async function generateSingleAIVideo(
   let effectiveFrames = [...(input.referenceImages || [])];
 
   // Step 2: Generate Video via Gemini Veo atau Multimodal Keyframe Generator
-  if (apiKey && provider === "GEMINI_VEO") {
+  if (!falKey && apiKey && provider === "GEMINI_VEO") {
     const veoResult = await tryGenerateWithGeminiVeo(
       apiKey,
       model,
@@ -634,8 +737,12 @@ export async function generateSingleAIVideo(
     } else {
       geminiMessage = "Dihasilkan langsung oleh Google Gemini Veo 9:16 Video Engine";
     }
-  } else if (apiKey && provider === "FAL_AI") {
-    externalVideoUrl = await tryGenerateWithFalAi(apiKey, model, input);
+  } else if (falKey) {
+    const falResult = await tryGenerateWithFalAi(falKey, model, input, resolvedRefs);
+    externalVideoUrl = falResult.videoUrl;
+    geminiMessage = externalVideoUrl
+      ? "Dihasilkan oleh Fal.ai Kling (image-to-video)"
+      : `Fal.ai gagal: ${falResult.errorReason ?? "tidak ada video"}`;
   } else if (apiKey && provider === "REPLICATE") {
     externalVideoUrl = await tryGenerateWithReplicate(apiKey, model, input);
   }
@@ -653,7 +760,9 @@ export async function generateSingleAIVideo(
       "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=600&auto=format&fit=crop&q=80",
     referenceImages: effectiveFrames,
     provider: externalVideoUrl
-      ? provider
+      ? falKey
+        ? "FAL_AI"
+        : provider
       : apiKey && effectiveFrames !== input.referenceImages
       ? "GEMINI_VEO"
       : "BUILTIN_MOTION",

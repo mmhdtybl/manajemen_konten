@@ -77,6 +77,7 @@ function VideoCard({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [hovering, setHovering] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [videoFailed, setVideoFailed] = useState(false);
 
   const refs = Array.isArray(item.referenceImages) ? item.referenceImages : [];
   const isLegacyPlaceholder =
@@ -136,7 +137,7 @@ function VideoCard({
           />
         )}
 
-        {!isLegacyPlaceholder && (
+        {!isLegacyPlaceholder && !videoFailed && (
           <video
             ref={videoRef}
             src={item.videoUrl}
@@ -145,6 +146,7 @@ function VideoCard({
             loop
             playsInline
             preload="metadata"
+            onError={() => setVideoFailed(true)}
             className={`h-full w-full object-cover transition-opacity duration-300 ${
               hovering || !item.thumbnailUrl ? "opacity-100" : "opacity-0"
             }`}
@@ -212,7 +214,7 @@ function VideoCard({
             {item.caption || "Belum ada caption"}
           </p>
 
-          {isLegacyPlaceholder && refs.length > 0 && (
+          {(isLegacyPlaceholder || videoFailed) && refs.length > 0 && (
             <button
               type="button"
               disabled={isRendering}
@@ -964,6 +966,9 @@ function StorageContent() {
                   <label className="block text-xs font-semibold text-zinc-300">
                     Caption & Hashtag Default
                   </label>
+                  <p className="mt-1 text-[11px] text-indigo-300/80">
+                    Kosongkan agar AI membaca isi video dan membuat caption otomatis.
+                  </p>
                   <textarea
                     rows={3}
                     value={uploadCaption}

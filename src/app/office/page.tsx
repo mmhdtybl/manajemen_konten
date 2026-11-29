@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -8,19 +8,15 @@ import {
   Building2,
   MapPin,
   Clock,
-  Car,
-  Bike,
-  Footprints,
   Send,
-  MessageSquare,
   Zap,
-  ArrowRight,
-  Code2,
   Activity,
   ChevronRight,
   X,
   Sliders,
 } from "lucide-react";
+import { Office3DViewer } from "@/components/office-3d-viewer";
+import { City3DScene } from "@/components/city-3d-scene";
 
 interface AiEmployee {
   id: string;
@@ -94,12 +90,338 @@ interface RecentActivity {
   } | null;
 }
 
-const VEHICLE_ICONS = {
-  MOTORCYCLE: Bike,
-  CAR: Car,
-  BICYCLE: Bike,
-  WALK: Footprints,
+const SHIRT: Record<string, string> = {
+  Ibul: "#6366f1",
+  Qowiy: "#8b5cf6",
+  Bela: "#ec4899",
+  Apta: "#f59e0b",
+  Angga: "#10b981",
+  Bintang: "#3b82f6",
+  Fikri: "#06b6d4",
+  Faiz: "#818cf8",
+  Hana: "#f43f5e",
 };
+
+const CHAT_LINES = [
+  "Gas, ini angle-nya dapet.",
+  "Copy-nya udah saya kirim ya.",
+  "Nunggu render dulu bentar.",
+  "Prime time-nya malem ini.",
+  "Bug-nya ketemu, gampang.",
+  "Hook 3 detik harus kuat.",
+  "Layout-nya saya rapikan.",
+  "KPI hari ini aman.",
+  "Mau ngopi dulu nggak?",
+];
+
+/** Figur orang kecil bergaya game, bukan ikon lingkaran. */
+function PersonSprite({
+  name,
+  walking,
+  seated = false,
+  facing = 1,
+  scale = 1,
+}: {
+  name: string;
+  walking?: boolean;
+  seated?: boolean;
+  facing?: 1 | -1;
+  scale?: number;
+}) {
+  const shirt = SHIRT[name] ?? "#94a3b8";
+  return (
+    <span
+      className={`relative block ${seated ? "h-[28px] w-[26px]" : "h-[34px] w-[18px]"} origin-bottom ${walking ? "is-walking" : ""}`}
+      style={{ transform: `scaleX(${facing}) scale(${scale})` }}
+    >
+      <span className={`absolute ${seated ? "left-2 top-0" : "left-1 top-0"} h-2.5 w-2.5 rounded-full bg-[#f3c7a5] shadow-[inset_-2px_-1px_0_rgba(0,0,0,0.15)]`} />
+      <span className={`absolute ${seated ? "left-1 top-2.5 h-3 w-3" : "left-[3px] top-2.5 h-3 w-3"} rounded-t rounded-b-sm`} style={{ background: shirt }} />
+      {seated ? (
+        <>
+          <span className="absolute left-0 top-[11px] h-[3px] w-2 origin-right rotate-[28deg] rounded-sm bg-[#e7b898]" />
+          <span className="absolute right-0 top-[11px] h-[3px] w-2 origin-left rotate-[-28deg] rounded-sm bg-[#e7b898]" />
+          <span className="absolute left-1 top-[14px] h-2 w-4 rounded-b-md bg-slate-700" />
+          <span className="absolute left-[7px] top-[19px] h-1.5 w-2 origin-left rotate-[18deg] rounded-sm bg-slate-700" />
+          <span className="absolute right-[5px] top-[19px] h-1.5 w-2 origin-right rotate-[-18deg] rounded-sm bg-slate-700" />
+        </>
+      ) : (
+        <>
+          <span className={`person-arm absolute left-0 top-3 h-[9px] w-[3px] origin-top rounded-sm bg-[#e7b898] ${walking ? "is-walking" : ""}`} />
+          <span className="person-arm right absolute right-0 top-3 h-[9px] w-[3px] origin-top rounded-sm" style={{ background: shirt }} />
+          <span className="person-leg left absolute left-1 top-[21px] h-3 w-[3px] origin-top rounded-sm bg-slate-700" />
+          <span className="person-leg right absolute right-1 top-[21px] h-3 w-[3px] origin-top rounded-sm bg-slate-700" />
+        </>
+      )}
+    </span>
+  );
+}
+
+function Laptop({ facing }: { facing: 1 | -1 }) {
+  return (
+    <span className="absolute bottom-1.5 h-3.5 w-5" style={{ [facing === 1 ? "right" : "left"]: -2 }}>
+      <span className="absolute bottom-0 h-1 w-full rounded-sm bg-zinc-500" />
+      <span className="absolute bottom-1 left-0.5 h-2.5 w-4 origin-bottom -rotate-[18deg] rounded-sm border border-sky-300/70 bg-sky-950 shadow-[0_0_6px_rgba(125,211,252,0.45)]" />
+    </span>
+  );
+}
+
+function SpeechBubble({ text }: { text: string }) {
+  return (
+    <span className="absolute bottom-11 left-1/2 z-10 w-max max-w-[120px] -translate-x-1/2 rounded-lg bg-white px-1.5 py-0.5 text-[9px] font-semibold leading-tight text-zinc-900 shadow-lg">
+      {text}
+    </span>
+  );
+}
+
+function House3D({ label }: { label: string }) {
+  return (
+    <div className="relative w-6" title={label}>
+      <div className="h-2 bg-red-700 [clip-path:polygon(50%_0,100%_100%,0_100%)]" />
+      <div className="flex h-4 items-end justify-evenly rounded-sm bg-slate-50 shadow-[4px_4px_0_rgba(15,23,42,0.3)]">
+        <span className="h-1.5 w-1 bg-sky-300" />
+        <span className="h-1.5 w-1 bg-sky-300" />
+      </div>
+    </div>
+  );
+}
+
+function CarSprite({ goingHome }: { goingHome: boolean }) {
+  return (
+    <span className={`relative block h-4 w-7 ${goingHome ? "-scale-x-100" : ""}`}>
+      <span className="absolute bottom-2 left-1.5 h-1.5 w-3.5 rounded-t bg-indigo-200" />
+      <span className="absolute bottom-0.5 left-0 h-1.5 w-7 rounded-sm bg-indigo-600" />
+      <span className="car-wheel absolute bottom-0 left-0.5 h-1.5 w-1.5 rounded-full bg-gray-900" />
+      <span className="car-wheel absolute right-0.5 bottom-0 h-1.5 w-1.5 rounded-full bg-gray-900" />
+    </span>
+  );
+}
+
+/**
+ * Denah kantor: orang jalan di koridor, ngobrol, ngopi, dan duduk di kolam.
+ * Posisi dihitung dari jam supaya gerak tanpa state tambahan.
+ */
+function OfficeFloor({
+  employees,
+  onSelect,
+}: {
+  employees: AiEmployee[];
+  onSelect: (emp: AiEmployee) => void;
+}) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((n) => n + 1), 14000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const present = employees.filter((e) => e.isActive !== false);
+
+  return (
+    <div className="relative overflow-hidden rounded-xl border border-white/[0.12] bg-[#07070a] p-3">
+      <div
+        className="relative h-[560px] w-full overflow-hidden rounded-lg border border-white/[0.08] bg-[#12141c]"
+        style={{
+          backgroundImage:
+            "linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px)",
+          backgroundSize: "28px 28px",
+        }}
+      >
+        <div className="pointer-events-none absolute inset-2 rounded-md border-[6px] border-[#2a2d3a]" />
+        <div className="pointer-events-none absolute bottom-[188px] left-5 right-5 top-[168px] border-y-[5px] border-[#2a2d3a] bg-[#0c0e14]" />
+        <span className="pointer-events-none absolute left-1/2 top-[46%] -translate-x-1/2 text-[10px] font-semibold uppercase tracking-[0.28em] text-zinc-600">
+          Koridor
+        </span>
+
+        <FloorRoom className="absolute left-3 right-[67.2%] top-3 h-[158px]" accent="indigo" title="Marketing Hub" caption="meja kerja">
+          <span className="absolute bottom-7 left-[18px] h-2 w-7 rounded-sm border border-white/15 bg-[#1c1e28]" />
+          <span className="absolute bottom-7 left-[78px] h-2 w-7 rounded-sm border border-white/15 bg-[#1c1e28]" />
+          <span className="absolute bottom-7 left-[138px] h-2 w-7 rounded-sm border border-white/15 bg-[#1c1e28]" />
+        </FloorRoom>
+        <FloorRoom className="absolute left-[34%] right-[34.2%] top-3 h-[158px]" accent="violet" title="Ruang Rapat" caption="proyektor">
+          <Link href="/office/meeting" className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-lg border border-violet-400/30 bg-violet-500/15 px-2.5 py-1 text-[10px] font-semibold text-violet-200">
+            Masuk rapat
+          </Link>
+        </FloorRoom>
+        <div className="pointer-events-none absolute right-3 top-3 h-[158px] w-[31%] rounded-md border border-dashed border-amber-500/25 bg-amber-950/20 p-2">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300/80">Pantry</p>
+          <div className="mt-3 h-7 w-20 rounded-sm border border-amber-500/30 bg-amber-500/15" />
+          <p className="mt-1 text-[9px] text-zinc-500">Meja kopi</p>
+        </div>
+        <FloorRoom className="absolute bottom-3 left-3 h-[178px] w-[42%]" accent="pink" title="Creative Studio" caption="softbox">
+          <span className="absolute bottom-3 left-3 h-12 w-8 rounded-sm border border-pink-400/30 bg-pink-500/10" />
+        </FloorRoom>
+
+        <div className="pointer-events-none absolute bottom-3 left-[44%] h-[178px] w-[22%] overflow-hidden rounded-md border border-sky-400/30 bg-sky-950/40 p-2">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-sky-200">Kolam Renang</p>
+          <div className="pool-water absolute inset-x-3 bottom-3 top-8 rounded-md bg-sky-400/40" />
+          <span className="absolute bottom-2.5 left-2 h-2 w-6 rounded-t bg-rose-400 shadow-[0_3px_0_#9f1239]" />
+          <span className="absolute right-2 bottom-2.5 h-2 w-6 rounded-t bg-rose-400 shadow-[0_3px_0_#9f1239]" />
+        </div>
+
+        <FloorRoom className="absolute bottom-3 right-3 h-[178px] w-[31%]" accent="cyan" title="IT Server Room" caption="rak server">
+          <Link href="/office/it-desk" className="absolute right-2 top-6 text-[10px] font-semibold text-cyan-300 hover:underline">
+            Buka desk
+          </Link>
+          <span className="absolute bottom-3 left-2 h-8 w-4 rounded-sm border border-cyan-400/40 bg-cyan-500/20" />
+        </FloorRoom>
+
+        {present.map((emp, index) => {
+          const spot =
+            emp.shift.locationStatus === "AT_OFFICE"
+              ? officeSpot(emp, index, tick)
+              : deskSpot(emp);
+          const partner = present[(index + 1) % Math.max(present.length, 1)];
+          const chatting = spot.pose === "chat" && Boolean(partner) && index % 2 === 0;
+          return (
+            <button
+              key={emp.id}
+              type="button"
+              title={`${emp.nickname} — ${spot.label}`}
+              onClick={() => onSelect(emp)}
+              className="absolute z-30 flex w-12 -translate-x-1/2 -translate-y-full flex-col items-center bg-transparent transition-all duration-[6000ms] ease-linear"
+              style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
+            >
+              {chatting && <SpeechBubble text={CHAT_LINES[(index + tick) % CHAT_LINES.length]} />}
+              {spot.pose === "desk" && <Laptop facing={spot.face} />}
+              <PersonSprite name={emp.nickname} walking={spot.pose === "walk"} seated={spot.pose === "desk"} facing={spot.face} />
+              <span className="mt-px whitespace-nowrap rounded bg-black/75 px-1 text-[9px] font-bold text-white">{emp.nickname}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+type Pose = "desk" | "walk" | "coffee" | "pool" | "chat" | "lounge";
+
+const DESK_SPOT: Record<string, { x: number; y: number }> = {
+  Ibul: { x: 8, y: 20 },
+  Qowiy: { x: 16, y: 20 },
+  Angga: { x: 24, y: 20 },
+  Bela: { x: 12, y: 80 },
+  Apta: { x: 24, y: 80 },
+  Bintang: { x: 74, y: 82 },
+  Fikri: { x: 80, y: 82 },
+  Faiz: { x: 86, y: 82 },
+  Hana: { x: 92, y: 82 },
+};
+
+/** Meja tetap tiap orang, dipakai saat di luar jam jalan-jalan. */
+function deskSpot(emp: AiEmployee): {
+  x: number;
+  y: number;
+  pose: Pose;
+  face: 1 | -1;
+  label: string;
+} {
+  const spot = DESK_SPOT[emp.nickname] ?? { x: 46, y: 16 };
+  return { ...spot, pose: "desk", face: 1, label: emp.shift.statusLabel };
+}
+
+function officeSpot(emp: AiEmployee, index: number, tick: number): {
+  x: number;
+  y: number;
+  pose: Pose;
+  face: 1 | -1;
+  label: string;
+} {
+  // 6 dari 8 giliran tetap di meja. Istirahat pendek bergiliran, bukan barengan.
+  const phase = (Math.floor(tick / 2) + index) % 8;
+  const desk = DESK_SPOT[emp.nickname] ?? { x: 46, y: 16 };
+  if (phase < 6) {
+    return { ...desk, pose: "desk", face: 1, label: "kerja di meja" };
+  }
+  if (phase === 6) {
+    const breaks = [
+      { x: desk.x, y: 48, pose: "walk" as const, face: 1 as const, label: "jalan ke pantry" },
+      { x: 82, y: 18, pose: "coffee" as const, face: -1 as const, label: "ngopi" },
+      { x: 40, y: 48, pose: "chat" as const, face: (index % 2 ? -1 : 1) as 1 | -1, label: "ngobrol sebentar" },
+      { x: 54, y: 82, pose: "lounge" as const, face: 1 as const, label: "duduk santai" },
+    ];
+    return breaks[index % breaks.length];
+  }
+  return { ...desk, pose: "walk", face: -1, label: "kembali ke meja" };
+}
+
+function CityMap3D({
+  employees,
+  onSelect,
+}: {
+  employees: AiEmployee[];
+  onSelect: (emp: AiEmployee) => void;
+}) {
+  const clusters = new Map<string, AiEmployee[]>();
+  for (const emp of employees) {
+    const key = `${emp.homeLocation.x},${emp.homeLocation.y},${emp.homeLocation.label}`;
+    const list = clusters.get(key) ?? [];
+    list.push(emp);
+    clusters.set(key, list);
+  }
+
+  return (
+    <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-sky-500/20 bg-gradient-to-b from-sky-300 from-40% to-green-800 to-40% shadow-2xl shadow-sky-950/40 [perspective:900px]">
+      <div className="absolute inset-[8%_4%_6%] origin-center rounded-2xl bg-[#3f7d46] shadow-xl [transform:rotateX(52deg)_rotateZ(-8deg)_scale(1.08)]">
+        <div className="absolute right-[4%] left-[4%] h-3.5 bg-gray-600" style={{ top: "46%" }} />
+        <div className="absolute top-[4%] bottom-[4%] w-3.5 bg-gray-600" style={{ left: "50%" }} />
+        <div className="absolute right-[4%] left-[4%] h-1.5 bg-gray-600/80" style={{ top: "28%" }} />
+        <div className="absolute right-[4%] left-[4%] h-1.5 bg-gray-600/80" style={{ top: "72%" }} />
+        <div className="absolute top-[4%] bottom-[4%] w-1.5 bg-gray-600/80" style={{ left: "22%" }} />
+        <div className="absolute top-[4%] bottom-[4%] w-1.5 bg-gray-600/80" style={{ left: "78%" }} />
+        <div className="absolute top-[18%] left-[8%] h-4 w-[70%] rotate-[18deg] rounded-full bg-gradient-to-b from-sky-400 to-sky-700" />
+
+        {[0, 1, 2, 3, 4].map((i) => (
+          <span key={i} className="absolute w-4 -translate-y-full rounded-t-sm bg-gradient-to-b from-slate-300 to-slate-500 shadow-[6px_6px_0_rgba(15,23,42,0.35)]" style={{ left: `${18 + i * 12}%`, top: `${58 + (i % 2) * 6}%`, height: 18 + (i % 3) * 10 }} />
+        ))}
+
+        <div className="absolute z-20 w-12 -translate-x-1/2 -translate-y-full" style={{ left: "50%", top: "46%" }}>
+          <div className="mx-auto h-3.5 w-7 bg-amber-400 [clip-path:polygon(50%_0,100%_100%,0_100%)]" />
+          <div className="h-20 rounded-t bg-[repeating-linear-gradient(#312e81_0_8px,#4338ca_8px_10px)] shadow-[10px_12px_0_rgba(15,23,42,0.4)]" />
+          <p className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/80 px-1 text-[9px] font-bold text-indigo-100">Nexora HQ · Magelang</p>
+        </div>
+
+        {Array.from(clusters.values()).map((group) => (
+          <div
+            key={group[0].id}
+            className="absolute z-10 flex -translate-y-full gap-1"
+            style={{ left: `${group[0].homeLocation.x}%`, top: `${group[0].homeLocation.y}%` }}
+          >
+            {group.map((emp) => (
+              <House3D key={emp.id} label={emp.nickname} />
+            ))}
+            <p className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/80 px-1 text-[9px] font-bold text-amber-200">{group[0].homeLocation.label}</p>
+          </div>
+        ))}
+
+        {employees.map((emp) => {
+          const commuting = emp.shift.locationStatus.includes("COMMUTING");
+          return (
+            <button
+              key={emp.id}
+              type="button"
+              className="absolute z-30 flex w-12 -translate-x-1/2 -translate-y-full flex-col items-center bg-transparent"
+              style={{
+                left: `${emp.shift.currentMapPoint.x}%`,
+                top: `${emp.shift.currentMapPoint.y}%`,
+              }}
+              onClick={() => onSelect(emp)}
+              title={emp.shift.statusLabel}
+            >
+              {commuting ? (
+                <CarSprite goingHome={emp.shift.locationStatus === "COMMUTING_HOME"} />
+              ) : (
+                <PersonSprite name={emp.nickname} walking={false} scale={0.9} />
+              )}
+              <span className="mt-px whitespace-nowrap rounded bg-black/75 px-1 text-[9px] font-bold text-white">
+                {emp.nickname}
+                {commuting ? ` ${emp.shift.commuteProgress}%` : ""}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export default function VirtualOfficePage() {
   const [activeTab, setActiveTab] = useState<"INDOOR" | "CITY_MAP">("INDOOR");
@@ -288,20 +610,6 @@ export default function VirtualOfficePage() {
     }
   }
 
-  const roomGroups = useMemo(() => {
-    return {
-      MARKETING_HUB: employees.filter(
-        (e) => e.deskPosition.room === "MARKETING_HUB"
-      ),
-      CREATIVE_STUDIO: employees.filter(
-        (e) => e.deskPosition.room === "CREATIVE_STUDIO"
-      ),
-      IT_SERVER_ROOM: employees.filter(
-        (e) => e.deskPosition.room === "IT_SERVER_ROOM"
-      ),
-    };
-  }, [employees]);
-
   return (
     <div className="space-y-6">
       {/* Header Banner & Controls */}
@@ -372,134 +680,28 @@ export default function VirtualOfficePage() {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-4">
         <div className="xl:col-span-3">
           {activeTab === "INDOOR" ? (
-            /* TAB 1: DENAH KANTOR INDOOR (2D INTERACTIVE) */
+            /* TAB 1: DENAH KANTOR INDOOR (3D ARCHITECTURAL DECK) */
             <div className="space-y-6">
-              {/* Virtual Floor Plan Cards */}
-              <div className="rounded-2xl border border-white/[0.08] bg-[#0E0E11] p-5 shadow-xl">
-                <div className="mb-4 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <h2 className="text-sm font-bold text-zinc-200 uppercase tracking-wider">
-                      Floor Map: Head Office (Lantai 12 SCBD Tower)
-                    </h2>
-                  </div>
-                  <span className="text-xs text-zinc-400">
-                    Klik karyawan untuk Chat 1-on-1, Edit Tugas & Overtime
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  {/* ZONE 1: MARKETING HUB */}
-                  <div className="flex flex-col rounded-xl border border-indigo-500/25 bg-gradient-to-b from-indigo-950/20 to-black/30 p-4">
-                    <div className="mb-3 flex items-center justify-between border-b border-indigo-500/20 pb-2">
-                      <span className="text-xs font-bold text-indigo-300">
-                        MARKETING & STRATEGY HUB
-                      </span>
-                      <span className="text-[10px] text-zinc-400">
-                        Ibul, Qowiy, Angga
-                      </span>
-                    </div>
-                    <div className="space-y-3">
-                      {roomGroups.MARKETING_HUB.map((emp) => (
-                        <EmployeeDeskCard
-                          key={emp.id}
-                          emp={emp}
-                          onSelect={() => openEmployeeDrawer(emp)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* ZONE 2: CREATIVE STUDIO */}
-                  <div className="flex flex-col rounded-xl border border-pink-500/25 bg-gradient-to-b from-pink-950/20 to-black/30 p-4">
-                    <div className="mb-3 flex items-center justify-between border-b border-pink-500/20 pb-2">
-                      <span className="text-xs font-bold text-pink-300">
-                        CREATIVE 9:16 STUDIO
-                      </span>
-                      <span className="text-[10px] text-zinc-400">
-                        Bela, Apta
-                      </span>
-                    </div>
-                    <div className="space-y-3">
-                      {roomGroups.CREATIVE_STUDIO.map((emp) => (
-                        <EmployeeDeskCard
-                          key={emp.id}
-                          emp={emp}
-                          onSelect={() => openEmployeeDrawer(emp)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* ZONE 3: IT SERVER ROOM */}
-                  <div className="flex flex-col rounded-xl border border-cyan-500/25 bg-gradient-to-b from-cyan-950/20 to-black/30 p-4">
-                    <div className="mb-3 flex items-center justify-between border-b border-cyan-500/20 pb-2">
-                      <div className="flex items-center gap-1.5">
-                        <Code2 className="h-3.5 w-3.5 text-cyan-400" />
-                        <span className="text-xs font-bold text-cyan-300">
-                          IT SERVER ROOM (4 STAF)
-                        </span>
-                      </div>
-                      <Link
-                        href="/office/it-desk"
-                        className="text-[10px] font-semibold text-cyan-400 hover:underline"
-                      >
-                        Buka Desk →
-                      </Link>
-                    </div>
-                    <div className="space-y-3">
-                      {roomGroups.IT_SERVER_ROOM.map((emp) => (
-                        <EmployeeDeskCard
-                          key={emp.id}
-                          emp={emp}
-                          onSelect={() => openEmployeeDrawer(emp)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Bottom Row: Meeting Room Gateway */}
-                <div className="mt-4 flex flex-col items-center justify-between rounded-xl border border-violet-500/25 bg-gradient-to-r from-violet-950/20 via-black/40 to-violet-950/20 p-4 sm:flex-row">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/20 text-violet-400 ring-1 ring-violet-500/30">
-                      <MessageSquare className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-violet-200">
-                        Executive AI Meeting Room
-                      </p>
-                      <p className="text-[11px] text-zinc-400">
-                        Ruang diskusi multi-agen interaktif dengan dukungan
-                        @Mention & pembuatan tiket/brief langsung.
-                      </p>
-                    </div>
-                  </div>
-                  <Link
-                    href="/office/meeting"
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-md shadow-violet-500/20 transition hover:from-violet-500 hover:to-indigo-500 sm:mt-0"
-                  >
-                    <span>Masuk Ruang Diskusi</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-              </div>
+              <Office3DViewer
+                employees={employees}
+                onSelectEmployee={openEmployeeDrawer}
+                targetEmployeeId={selectedEmp?.id}
+              />
             </div>
           ) : (
-            /* TAB 2: LIVE CITY MAP TRACKER PULANG/BERANGKAT */
-            <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-[#0B0B0E] p-5 shadow-xl">
+            /* TAB 2: LIVE CITY MAP TRACKER INTERAKTIF GOOGLE MAPS STYLE */
+            <div className="space-y-4">
               {/* Map Header & Time Simulator Bar */}
-              <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-black/50 p-4 md:flex-row md:items-center md:justify-between">
+              <div className="flex flex-col gap-3 rounded-2xl border border-white/[0.08] bg-[#0c0d14] p-4 md:flex-row md:items-center md:justify-between shadow-xl">
                 <div>
                   <div className="flex items-center gap-2">
                     <MapPin className="h-4 w-4 text-indigo-400" />
                     <span className="text-sm font-bold text-white">
-                      Live City Commute Tracker (Peta Pulang & Berangkat)
+                      Live City Navigator — Kota Magelang
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400">
-                    Animasi pergerakan real-time 9 karyawan dari rumah menuju HQ
-                    (11:30–12:00) dan pulang (20:00/21:00)
+                    Peta rute GPS komuter live 9 staf Nexora Studio. Klik Nexora HQ atau ikon staf di peta untuk masuk ke denah kantor.
                   </p>
                 </div>
 
@@ -546,7 +748,7 @@ export default function VirtualOfficePage() {
 
               {/* Quick Preset Buttons for Simulator */}
               {isSimulating && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] px-1">
                   <span className="text-zinc-500 font-medium">Quick Preset:</span>
                   <button
                     type="button"
@@ -579,124 +781,12 @@ export default function VirtualOfficePage() {
                 </div>
               )}
 
-              {/* Peta 2D Dark Vector Grid (SVG Canvas) */}
-              <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl border border-white/[0.1] bg-[#070709] p-2">
-                {/* Background City Road Grid SVG */}
-                <svg className="absolute inset-0 h-full w-full opacity-35" xmlns="http://www.w3.org/2000/svg">
-                  <defs>
-                    <pattern id="cityGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-                      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="0.8" />
-                    </pattern>
-                  </defs>
-                  <rect width="100%" height="100%" fill="url(#cityGrid)" />
-
-                  {/* Arteri Road Lines connecting to HQ (50%, 50%) */}
-                  {employees.map((emp) => (
-                    <line
-                      key={`road_${emp.id}`}
-                      x1={`${emp.homeLocation.x}%`}
-                      y1={`${emp.homeLocation.y}%`}
-                      x2="50%"
-                      y2="50%"
-                      stroke={
-                        emp.shift.locationStatus.includes("COMMUTING")
-                          ? "rgba(99, 102, 241, 0.45)"
-                          : "rgba(255, 255, 255, 0.08)"
-                      }
-                      strokeWidth={emp.shift.locationStatus.includes("COMMUTING") ? "2" : "1"}
-                      strokeDasharray={emp.shift.locationStatus.includes("COMMUTING") ? "4 4" : undefined}
-                    />
-                  ))}
-                </svg>
-
-                {/* HQ Center Point */}
-                <div
-                  className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
-                  style={{ left: "50%", top: "50%" }}
-                >
-                  <div className="relative flex flex-col items-center">
-                    <span className="absolute -inset-2 rounded-full bg-indigo-500/20 animate-ping" />
-                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-xl shadow-indigo-500/50 ring-2 ring-indigo-400">
-                      <Building2 className="h-5 w-5" />
-                    </div>
-                    <span className="mt-1 rounded-md bg-black/80 px-2 py-0.5 text-[10px] font-bold text-indigo-300 backdrop-blur-sm border border-indigo-500/30 whitespace-nowrap">
-                      Nexora HQ (SCBD)
-                    </span>
-                  </div>
-                </div>
-
-                {/* 9 Employee Home Points */}
-                {employees.map((emp) => (
-                  <div
-                    key={`home_${emp.id}`}
-                    className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
-                    style={{
-                      left: `${emp.homeLocation.x}%`,
-                      top: `${emp.homeLocation.y}%`,
-                    }}
-                  >
-                    <div className="flex flex-col items-center">
-                      <div className="h-3 w-3 rounded-full border border-white/40 bg-zinc-700" />
-                      <span className="mt-0.5 text-[9px] text-zinc-500 whitespace-nowrap font-medium">
-                        {emp.homeLocation.label.split(" ")[0]}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-
-                {/* Dynamic Employee Avatars & Vehicle Icons */}
-                {employees.map((emp) => {
-                  const VehicleIcon = VEHICLE_ICONS[emp.vehicle] || Car;
-                  const isCommuting = emp.shift.locationStatus.includes("COMMUTING");
-
-                  return (
-                    <motion.div
-                      key={`emp_map_${emp.id}`}
-                      layout
-                      transition={{ type: "spring", damping: 25, stiffness: 120 }}
-                      className="absolute z-30 -translate-x-1/2 -translate-y-1/2 cursor-pointer"
-                      style={{
-                        left: `${emp.shift.currentMapPoint.x}%`,
-                        top: `${emp.shift.currentMapPoint.y}%`,
-                      }}
-                      onClick={() => openEmployeeDrawer(emp)}
-                    >
-                      <div className="group relative flex flex-col items-center">
-                        <div
-                          className={`relative flex items-center justify-center rounded-full p-0.5 ring-2 shadow-lg transition ${
-                            isCommuting
-                              ? "ring-indigo-400 bg-indigo-950 scale-110"
-                              : emp.shift.locationStatus === "AT_OFFICE"
-                              ? "ring-emerald-500 bg-emerald-950"
-                              : "ring-zinc-600 bg-zinc-900 opacity-60"
-                          }`}
-                        >
-                          <img
-                            src={emp.avatarUrl}
-                            alt={emp.nickname}
-                            className="h-7 w-7 rounded-full bg-zinc-800 object-cover"
-                          />
-                          {isCommuting && (
-                            <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-white shadow-sm ring-1 ring-white">
-                              <VehicleIcon className="h-2.5 w-2.5" />
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Hover Tooltip / Status Badge */}
-                        <div className="mt-1 rounded-md bg-black/90 px-1.5 py-0.5 text-[9px] font-semibold text-white border border-white/10 whitespace-nowrap shadow-md">
-                          <span>{emp.nickname}</span>
-                          {isCommuting && (
-                            <span className="ml-1 text-indigo-400">
-                              ({emp.shift.commuteProgress}%)
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </div>
+              {/* 3D City Scene with 4-Story Building, Rooftop Pool, Sky Cafe & 9 Houses */}
+              <City3DScene
+                employees={employees}
+                onSelectEmployee={openEmployeeDrawer}
+                onEnterFloorPlan={() => setActiveTab("INDOOR")}
+              />
 
               {/* Commute Status Cards Grid */}
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -949,62 +1039,38 @@ export default function VirtualOfficePage() {
   );
 }
 
-function EmployeeDeskCard({
-  emp,
-  onSelect,
+function FloorRoom({
+  className,
+  accent,
+  title,
+  caption,
+  children,
 }: {
-  emp: AiEmployee;
-  onSelect: () => void;
+  className: string;
+  accent: "indigo" | "violet" | "pink" | "cyan";
+  title: string;
+  caption: string;
+  children: React.ReactNode;
 }) {
-  const isOffDuty =
-    emp.shift.locationStatus === "AT_HOME" ||
-    emp.shift.locationStatus === "COMMUTING_HOME";
+  const tone = {
+    indigo: "border-indigo-400/25 bg-indigo-950/25 text-indigo-200",
+    violet: "border-violet-400/25 bg-violet-950/25 text-violet-200",
+    pink: "border-pink-400/25 bg-pink-950/25 text-pink-200",
+    cyan: "border-cyan-400/25 bg-cyan-950/25 text-cyan-200",
+  }[accent];
 
   return (
-    <div
-      onClick={onSelect}
-      className={`group relative flex cursor-pointer items-center justify-between rounded-xl border p-3 transition ${
-        isOffDuty && !emp.overtimeActive
-          ? "border-white/[0.04] bg-white/[0.01] opacity-60 hover:opacity-100"
-          : "border-white/[0.08] bg-[#141418] hover:border-indigo-500/50 hover:bg-[#181820]"
-      }`}
-    >
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="relative">
-          <img
-            src={emp.avatarUrl}
-            alt={emp.nickname}
-            className="h-10 w-10 rounded-xl bg-zinc-800 object-cover ring-1 ring-white/10"
-          />
-          <span
-            className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#141418] ${
-              emp.overtimeActive
-                ? "bg-amber-400"
-                : emp.shift.locationStatus === "AT_OFFICE"
-                ? "bg-emerald-500"
-                : emp.shift.locationStatus.includes("COMMUTING")
-                ? "bg-indigo-400"
-                : "bg-zinc-600"
-            }`}
-          />
-        </div>
-
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <p className="truncate text-xs font-bold text-white">
-              {emp.name} ({emp.nickname})
-            </p>
-          </div>
-          <p className="truncate text-[11px] font-medium text-indigo-400">
-            {emp.role}
-          </p>
-          <p className="mt-0.5 truncate text-[10px] text-zinc-400">
-            {emp.shift.statusLabel}
-          </p>
-        </div>
+    <div className={`${className} rounded-md border p-2 ${tone}`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="truncate text-[10px] font-bold uppercase tracking-wider">
+          {title}
+        </p>
+        <p className="truncate text-[9px] text-zinc-500">{caption}</p>
       </div>
-
-      <ChevronRight className="h-4 w-4 text-zinc-600 group-hover:text-indigo-400 transition shrink-0" />
+      <div className="mt-1 h-[calc(100%-18px)]">{children}</div>
     </div>
   );
 }
+
+
+

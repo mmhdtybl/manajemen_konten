@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@source inline("person is-walking person-head person-body person-arm person-leg speech-bubble walker walker-name office-floor desk-prop pool-water lounge-seat city-stage city-ground city-road river city-block hq-tower hq-tower-floors hq-tower-cap house-row house-row-label house3d house3d-body house3d-roof car-sprite car-top car-body car-wheel map-walker");
+
 :root {
   --background: #09090B;
   --foreground: #F4F4F5;
@@ -46,3 +48,269 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.25);
 }
+
+/* --- Live city + office people --- */
+.person {
+  position: relative;
+  display: block;
+  width: 18px;
+  height: 34px;
+  transform-origin: center bottom;
+}
+.person-head {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f3c7a5;
+  box-shadow: inset -2px -1px 0 rgba(0, 0, 0, 0.15);
+}
+.person-body {
+  position: absolute;
+  top: 10px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px 3px 2px 2px;
+  background: var(--shirt);
+}
+.is-walking .person-leg.left { animation: step 0.45s ease-in-out infinite; }
+.is-walking .person-leg.right { animation: step 0.45s ease-in-out infinite reverse; }
+.is-walking .person-arm:not(.right) { animation: step 0.45s ease-in-out infinite reverse; }
+.is-walking .person-arm.right { animation: step 0.45s ease-in-out infinite; }
+@keyframes step {
+  0%, 100% { transform: rotate(22deg); }
+  50% { transform: rotate(-22deg); }
+}
+
+.speech-bubble {
+  position: absolute;
+  bottom: 42px;
+  left: 50%;
+  z-index: 5;
+  width: max-content;
+  max-width: 120px;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: #fff;
+  padding: 3px 6px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #18181b;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.speech-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  border: 4px solid transparent;
+  border-top-color: #fff;
+  transform: translateX(-50%);
+}
+
+.walker {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  width: 46px;
+  transform: translate(-50%, -100%);
+  flex-direction: column;
+  align-items: center;
+  background: transparent;
+  transition: left 2.4s linear, top 2.4s linear;
+}
+.walker-name {
+  margin-top: 1px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.72);
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  color: white;
+  white-space: nowrap;
+}
+
+.office-floor {
+  background-color: #12141c;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.desk-prop {
+  position: absolute;
+  bottom: 28px;
+  height: 8px;
+  width: 28px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #1c1e28;
+}
+.pool-water {
+  background: repeating-linear-gradient(
+    100deg,
+    rgba(56, 189, 248, 0.45) 0 10px,
+    rgba(14, 165, 233, 0.3) 10px 20px
+  );
+  animation: water 3s linear infinite;
+}
+@keyframes water {
+  to { background-position: 40px 0; }
+}
+.lounge-seat {
+  position: absolute;
+  height: 8px;
+  width: 22px;
+  border-radius: 4px 4px 2px 2px;
+  background: #fb7185;
+  box-shadow: 0 3px 0 #9f1239;
+}
+
+.city-stage {
+  background: linear-gradient(#7dd3fc, #38bdf8 42%, #166534 42%);
+}
+.city-ground {
+  position: absolute;
+  inset: 8% 4% 6%;
+  transform: rotateX(52deg) rotateZ(-8deg) scale(1.08);
+  transform-origin: center center;
+  border-radius: 18px;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    #3f7d46;
+  background-size: 28px 28px, 28px 28px, auto;
+  box-shadow: 0 30px 40px rgba(0, 0, 0, 0.35);
+}
+.city-road {
+  position: absolute;
+  background: #4b5563;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+}
+.city-road.h { left: 4%; right: 4%; height: 14px; }
+.city-road.v { top: 4%; bottom: 4%; width: 14px; }
+.city-road.thin.h { height: 7px; }
+.city-road.thin.v { width: 7px; }
+.river {
+  position: absolute;
+  left: 8%;
+  top: 18%;
+  height: 16px;
+  width: 70%;
+  transform: rotate(18deg);
+  border-radius: 999px;
+  background: linear-gradient(#38bdf8, #0284c7);
+}
+.city-block {
+  position: absolute;
+  width: 18px;
+  transform: translateY(-100%);
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(#cbd5e1, #64748b);
+  box-shadow: 6px 6px 0 rgba(15, 23, 42, 0.35);
+}
+.hq-tower {
+  position: absolute;
+  z-index: 20;
+  width: 46px;
+  transform: translate(-50%, -100%);
+}
+.hq-tower-floors {
+  height: 78px;
+  border-radius: 4px 4px 0 0;
+  background:
+    repeating-linear-gradient(#312e81 0 8px, #4338ca 8px 10px);
+  box-shadow: 10px 12px 0 rgba(15, 23, 42, 0.4);
+}
+.hq-tower-cap {
+  height: 14px;
+  margin: 0 auto;
+  width: 28px;
+  background: #fbbf24;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.hq-tower p,
+.house-row-label {
+  position: absolute;
+  left: 50%;
+  white-space: nowrap;
+  transform: translateX(-50%) rotateZ(8deg);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.78);
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #e0e7ff;
+}
+.hq-tower p { top: -18px; }
+.house-row {
+  position: absolute;
+  z-index: 12;
+  display: flex;
+  transform: translate(-10%, -100%);
+  gap: 4px;
+}
+.house3d { position: relative; width: 22px; }
+.house3d-body {
+  display: flex;
+  height: 16px;
+  justify-content: space-evenly;
+  border-radius: 1px;
+  background: #f8fafc;
+  box-shadow: 4px 4px 0 rgba(15, 23, 42, 0.3);
+}
+.house3d-body span {
+  align-self: end;
+  height: 6px;
+  width: 4px;
+  background: #7dd3fc;
+}
+.house3d-roof {
+  height: 8px;
+  background: #b91c1c;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.house3d p { display: none; }
+.house-row-label { top: -16px; color: #fde68a; }
+.car-sprite {
+  position: relative;
+  display: block;
+  width: 28px;
+  height: 16px;
+}
+.car-body {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  height: 7px;
+  width: 28px;
+  border-radius: 3px;
+  background: #4f46e5;
+}
+.car-top {
+  position: absolute;
+  bottom: 8px;
+  left: 6px;
+  height: 6px;
+  width: 14px;
+  border-radius: 3px 3px 0 0;
+  background: #c7d2fe;
+}
+.car-wheel {
+  position: absolute;
+  bottom: 0;
+  height: 5px;
+  width: 5px;
+  border-radius: 50%;
+  background: #111827;
+  animation: spin 0.4s linear infinite;
+}
+.car-wheel.left { left: 3px; }
+.car-wheel.right { right: 3px; }
+.car-sprite.to-home { transform: scaleX(-1); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.map-walker { z-index: 25; }

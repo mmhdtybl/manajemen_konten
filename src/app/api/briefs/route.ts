@@ -238,6 +238,13 @@ export async function PATCH(req: NextRequest) {
         const existing = mapBriefFromDb(existingRow);
 
         if (action === "GENERATE_NOW") {
+          if (existing.referenceImages.length === 0) {
+            return NextResponse.json(
+              { error: "Brief ini belum memiliki foto referensi. Unggah foto produk/model sebelum generate video." },
+              { status: 400 }
+            );
+          }
+
           const generated = await generateVideosFromBrief({
             briefTitle: existing.title,
             promptTemplate: existing.promptTemplate,
@@ -344,6 +351,13 @@ export async function PATCH(req: NextRequest) {
     const current = store.briefTemplates[index];
 
     if (action === "GENERATE_NOW") {
+      if (current.referenceImages.length === 0) {
+        return NextResponse.json(
+          { error: "Brief ini belum memiliki foto referensi. Unggah foto produk/model sebelum generate video." },
+          { status: 400 }
+        );
+      }
+
       const generated = await generateVideosFromBrief({
         briefTitle: current.title,
         promptTemplate: current.promptTemplate,

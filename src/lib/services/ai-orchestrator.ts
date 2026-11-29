@@ -33,7 +33,7 @@ async function callGeminiJsonOrText(
               ...(expectJson
                 ? { responseMimeType: "application/json" }
                 : {}),
-              temperature: 0.65,
+              temperature: 0.8,
             },
           }),
         }
@@ -64,43 +64,75 @@ export async function generateDirectEmployeeReply(params: {
 }): Promise<string> {
   const { employee, ceoMessage, recentHistory } = params;
   const historyBlock = recentHistory
-    .slice(-6)
+    .slice(-4)
     .map((m) => `${m.senderType === "CEO" ? "CEO" : employee.nickname}: ${m.content}`)
     .join("\n");
 
+  const normalizedMessage = ceoMessage.toLowerCase().trim();
+  const asksAboutWork =
+    normalizedMessage.includes("apa yang kamu kerjakan") ||
+    normalizedMessage.includes("lagi ngapain") ||
+    normalizedMessage.includes("tugas kamu") ||
+    normalizedMessage.includes("kerjaan kamu") ||
+    normalizedMessage.includes("kamu ngapain");
+  const isGreeting = /^(halo|hai|hi|hey|pagi|siang|sore|malam)\b/i.test(
+    normalizedMessage
+  );
+
+  // Pertanyaan identitas/status dijawab deterministik agar model tidak
+  // mengarahkannya ke template jawaban departemen.
+  if (isGreeting) {
+    return `Halo CEO 👋 Saya ${employee.nickname}. Lagi standby di ${employee.role}; mau bahas apa hari ini?`;
+  }
+  if (asksAboutWork) {
+    return `Saya lagi ngerjain ${employee.currentTask || `urusan ${employee.role}`} nih. Fokus saya sekarang: ${employee.department === "MARKETING" ? "bikin performa konten dan distribusi makin optimal" : employee.department === "CONTENT" ? "ngejaga ide dan kualitas visual konten tetap kuat" : "memastikan sistem dan integrasi tetap stabil"}. Kalau ada prioritas baru, tinggal lempar aja bos.`;
+  }
+
   const prompt = `${employee.systemPrompt}
 
+Kamu sedang membalas pertanyaan CEO yang nyata, bukan membuat status update.
 Status tugasmu saat ini: "${employee.currentTask || "Standby mendukung CEO"}".
 Jam kerja shiftmu: ${employee.shiftStartHour}:00 - ${employee.shiftEndHour}:00 WIB.
 
 Riwayat percakapan terakhir:
 ${historyBlock || "(Belum ada percakapan sebelumnya)"}
 
-Pesan terbaru dari CEO:
+PERTANYAAN CEO — jawab ini secara spesifik:
 "${ceoMessage}"
 
-Balaslah sebagai ${employee.name} (${employee.nickname} — ${employee.role}) dalam Bahasa Indonesia yang profesional, ringkas, solutif, dan langsung menjawab kebutuhan CEO (maksimal 3-4 kalimat atau poin-poin praktis).`;
+Aturan wajib:
+1. Jawab inti pertanyaan di atas pada kalimat pertama. Jangan membuka dengan "siap", "noted", atau janji akan mengecek.
+2. Sebut detail/kata kunci dari pertanyaan CEO supaya jelas kamu memahami konteksnya.
+3. Berikan minimal satu jawaban konkret: rekomendasi, langkah, contoh, angka, draft, atau diagnosis sesuai bidangmu.
+4. Kalau pertanyaannya tidak terkait bidangmu, bilang terus terang dan arahkan ke anggota tim yang tepat — jangan mengarang.
+5. Jangan mengulang jawaban generik dari percakapan sebelumnya. Jangan berkata hanya "akan saya tindak lanjuti".
+6. Gunakan bahasa Indonesia santai/gaul yang natural seperti chat WhatsApp, tetapi tetap jelas. Maksimal 4 kalimat.`;
 
   const geminiText = await callGeminiJsonOrText(prompt, false);
   if (geminiText) return geminiText;
 
-  // Fallback realistis sesuai karakter & departemen karyawan
+  // Fallback tetap membaca intent pertanyaan, bukan memaksakan template departemen.
+  const lowerMessage = ceoMessage.toLowerCase().trim();
+
   if (employee.id === "emp_bela") {
-    return `Siap CEO! Saya (${employee.nickname}) sudah menyiapkan struktur prompt 9:16 untuk "${ceoMessage.slice(
-      0,
-      45
-    )}": gunakan kamera statis full-body, hook 3 detik pertama yang menonjolkan tekstur produk, dan CTA keranjang kuning di detik ke-12. Mau langsung saya buatkan template Brief-nya?`;
+    if (lowerMessage.includes("hook") || lowerMessage.includes("caption")) {
+      return `Untuk ${lowerMessage.includes("hook") ? "hook" : "caption"}-nya, pakai angle masalah sehari-hari: buka dengan "Ternyata selama ini kita salah pilih...", lanjutkan bukti produk di detik 3–10, lalu CTA "cek keranjang kuning". Ini lebih kuat daripada pembuka yang cuma menjelaskan fitur.`;
+    }
+    return `Dari brief "${ceoMessage.slice(0, 55)}", saya sarankan format video 9:16 single-take: hook 0–3 detik, demo produk 3–11 detik, dan CTA keranjang kuning di 12–15 detik. Kalau mau, saya bisa turunkan jadi prompt siap render.`;
   }
-  if (employee.id === "emp_faiz" || employee.department === "IT") {
-    return `Siap CEO! Saya (${employee.nickname} — ${employee.role}) sudah memeriksa pipeline teknis terkait "${ceoMessage.slice(
-      0,
-      45
-    )}". Seluruh endpoint API, Gemini Vision, dan sinkronisasi Supabase berjalan terkendali; jika dibutuhkan saya siap buatkan tiket patch di IT Control Desk.`;
+  if (employee.id === "emp_qowiy") {
+    return `Untuk topik "${ceoMessage.slice(0, 55)}", angle yang paling aman dites dulu adalah problem-solution dengan hook pendek di 2 detik pertama. Kita ukur hold rate 3 detik dan klik keranjang; kalau dua metrik ini naik, baru scale ke variasi audio/tren.`;
   }
-  return `Siap CEO! Saya ${employee.name} (${employee.nickname} — ${employee.role}) segera menindaklanjuti arahan "${ceoMessage.slice(
-    0,
-    50
-  )}" dan akan memperbarui progresnya di Activity Monitor.`;
+  if (employee.id === "emp_apta") {
+    return `Secara visual untuk "${ceoMessage.slice(0, 55)}", saya akan pakai lighting natural dari samping, background bersih, dan framing full-body 9:16. Hindari terlalu banyak objek di frame supaya produk tetap jadi fokus.`;
+  }
+  if (employee.id === "emp_angga") {
+    return `Untuk distribusi "${ceoMessage.slice(0, 55)}", saya sarankan tes slot 18.00–20.00 WIB dulu, lalu bandingkan view-through rate dan klik keranjang antar-channel sebelum jadwal dipermanenkan.`;
+  }
+  if (employee.department === "IT") {
+    return `Untuk isu "${ceoMessage.slice(0, 55)}", langkah pertama adalah reproduksi dengan input yang sama, cek log request/response, lalu pasang guard di titik yang gagal. Setelah itu baru patch dan regression test — jangan langsung merge tanpa bukti error-nya hilang.`;
+  }
+  return `Saya tangkap pertanyaannya soal "${ceoMessage.slice(0, 55)}". Rekomendasi saya: pecah jadi satu eksperimen kecil, tetapkan metrik suksesnya, lalu evaluasi hasil sebelum kita scale.`;
 }
 
 /**
@@ -181,7 +213,7 @@ CEO baru saja berkata: "${ceoMessage}"
 
 Kembalikan JSON murni dengan format berikut:
 {
-  "reply": "Tanggapanmu sebagai ${emp.name} (${emp.nickname} - ${emp.role}) dalam Bahasa Indonesia yang tajam, kolaboratif, dan langsung memberi solusi (2-4 kalimat).",
+  "reply": "Tanggapanmu sebagai ${emp.nickname} dengan gaya bahasa gaul/santai Indonesia (kayak chat WhatsApp), ringkas, solutif, 2-4 kalimat. Jangan formal.",
   "suggestedBriefTitle": "Isi judul AI Brief 9:16 jika kamu Bela/Konten dan pesannya relevan dengan pembuatan video/prompt, atau kosongkan string",
   "suggestedBriefPrompt": "Isi prompt template 9:16 lengkap jika kamu Bela/Konten, atau kosongkan string",
   "suggestedTicketTitle": "Isi judul tiket IT jika kamu tim IT (Bintang/Fikri/Faiz/Hana) dan membahas teknis/bug/fitur, atau kosongkan string",
@@ -202,19 +234,13 @@ Kembalikan JSON murni dengan format berikut:
       }
     }
 
-    const replyText =
-      parsed?.reply ||
-      (emp.id === "emp_bela"
-        ? `Siap CEO! Untuk "${ceoMessage.slice(
-            0,
-            45
-          )}", saya sudah merumuskan template prompt video vertikal 9:16 dengan kamera statis full-body, pencahayaan natural sesuai foto referensi, serta hook 3 detik pertama & CTA keranjang kuning.`
-        : emp.department === "IT"
-        ? `Siap CEO! Dari tim IT (${emp.nickname} — ${emp.role}), kami sudah memetakan solusi teknis untuk "${ceoMessage.slice(
-            0,
-            45
-          )}" lengkap dengan patch kode yang bisa langsung masuk ke IT Control Desk.`
-        : `Siap CEO! Saya (${emp.nickname} — ${emp.role}) mendukung penuh langkah tersebut untuk topik "${topic}" dan sudah mengoordinasikan target eksekusinya.`);
+      const replyText =
+        parsed?.reply ||
+        (emp.id === "emp_bela"
+          ? `Oke siap! Buat "${ceoMessage.slice(0, 30)}", hook-nya harus bikin orang berhenti scroll — kamera statis full-body, lighting natural, CTA keranjang di detik 12. Mau saya buatin brief-nya?`
+          : emp.department === "IT"
+          ? `Noted! Dari sisi IT, "${ceoMessage.slice(0, 30)}" udah saya petain. Ada patch-nya, tinggal masuk ke tiket aja kalo mau langsung fix.`
+          : `Siap bos! "${topic}" langsung saya gas. Nanti saya update progresnya.`);
 
     const metadata: MeetingMessageRecord["metadata"] = {};
 
@@ -278,18 +304,19 @@ export async function generateMeetingSummary(params: {
     .map((m) => `- ${m.senderName}: ${m.content}`)
     .join("\n");
 
-  const prompt = `Kamu adalah Muhammad Toyibul (Ibul — Chief Strategist & CEO Assistant).
-Rangkum hasil rapat "${params.title}" (Topik: "${params.topic}") berikut menjadi 3-4 poin Action Items Bahasa Indonesia yang padat, jelas, dan menyebut penanggung jawabnya:
+  const prompt = `Lo adalah Ibul, tangan kanan CEO. Rangkum rapat "${params.title}" (topik: "${params.topic}") jadi 3-4 action items yang santai tapi jelas, sebut siapa yang ngerjain:
 
 Transkrip:
 ${transcript}
 
-Kembalikan hanya poin-poin Action Items (1., 2., 3., dst.) tanpa pembuka berlebihan.`;
+Balas cuma poin-poin action items (1. 2. 3.) dengan gaya gaul/santai, tanpa pembuka formal.`;
 
   const geminiSummary = await callGeminiJsonOrText(prompt, false);
   if (geminiSummary) return geminiSummary;
 
-  return `1. [Strategi & Koordinasi - Ibul & Qowiy] Menjalankan arahan CEO pada topik "${params.topic}" dengan fokus konversi TikTok & Shopee Video.\n2. [Produksi Konten 9:16 - Bela & Apta] Mengoptimalkan Prompt Template 9:16 dan kurasi foto referensi di Content Storage.\n3. [Distribusi & IT - Angga, Bintang & Faiz] Memastikan jadwal auto-upload Repliz dan pipeline AI Video berjalan stabil tanpa error.`;
+  return `1. [Ibul & Qowiy] Gas strategi "${params.topic}" — fokus konversi TikTok & Shopee.
+2. [Bela & Apta] Prompt 9:16 + kurasi foto referensi, biar visual-nya clean.
+3. [Angga, Bintang & Faiz] Jadwal Repliz + pipeline AI video harus stabil, jangan ada error.`;
 }
 
 /**
@@ -358,22 +385,18 @@ export async function generateItTeamDiagnosis(params: {
       ? "Hana Kamila (QA Tester & Bug Hunter)"
       : "Faiz Fahreza (Backend & Integration Engineer)";
 
-  const prompt = `Kamu adalah tim IT Server Room Nexora Studio yang terdiri dari:
-- Hana Kamila (QA Tester & Bug Hunter)
-- ${engineerName}
-- Bintang Aulia (Lead IT & System Architect)
+  const prompt = `Lo adalah tim IT Nexora Studio (Hana QA, ${engineerName}, Bintang Lead). Analisis tiket ini dengan gaya santai tapi jelas:
 
-Analisis masalah/tiket berikut:
 Judul: "${params.title}"
 Kategori: ${params.category}
 Deskripsi: "${params.description}"
-Stack Trace: "${params.stackTrace || "N/A"}"
+Stack: "${params.stackTrace || "N/A"}"
 
-Kembalikan JSON valid dengan format:
+Balas JSON:
 {
-  "aiDiagnosis": "Penjelasan berurutan: 1) Temuan reproduksi Hana (QA), 2) Analisis akar masalah oleh ${engineerName} (2-3 kalimat Bahasa Indonesia)",
-  "suggestedPatch": "Kode perbaikan TypeScript / Next.js yang rapi dan siap copy (5-12 baris kode)",
-  "reviewNote": "Catatan validasi arsitektur & keamanan dari Bintang Aulia (Lead IT) (1-2 kalimat)"
+  "aiDiagnosis": "1) Temuan Hana (QA) — singkat & santai. 2) Analisis ${engineerName} — akar masalahnya apa (2 kalimat gaul).",
+  "suggestedPatch": "Kode TypeScript/Next.js fix (5-12 baris)",
+  "reviewNote": "Catatan Bintang — 1 kalimat santai soal keamanan/arsitektur"
 }`;
 
   const rawJson = await callGeminiJsonOrText(prompt, true);
@@ -391,7 +414,7 @@ Kembalikan JSON valid dengan format:
           suggestedPatch: String(parsed.suggestedPatch),
           reviewNote:
             String(parsed.reviewNote || "") ||
-            "Reviewed by Bintang Aulia (Lead IT): Patch terverifikasi aman dan sesuai standar Next.js App Router.",
+            "Reviewed by Bintang: patch aman, tipe aman, siap deploy.",
         };
       }
     } catch {
@@ -401,17 +424,13 @@ Kembalikan JSON valid dengan format:
 
   return {
     assignedToId,
-    aiDiagnosis: `[QA - Hana Kamila] Mendeteksi & mereproduksi isu "${params.title}" pada pipeline ${params.category}. [${engineerName}] Mengidentifikasi penyebab utama pada penanganan state/response dan menyiapkan guard fallback otomatis.`,
-    suggestedPatch: `// Patch oleh ${engineerName}
+    aiDiagnosis: `[Hana] Ketemu isu "${params.title}" di pipeline ${params.category}. [${engineerName}] Akar masalahnya di handling state/response — sudah disiapin guard fallback.`,
+    suggestedPatch: `// Patch ${engineerName}
 export async function safeExecuteHandler<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    console.warn("[IT-Desk Auto-Guard]", err);
-    return fallback;
-  }
+  try { return await fn(); }
+  catch (err) { console.warn("[IT-Desk]", err); return fallback; }
 }`,
     reviewNote:
-      "Reviewed by Bintang Aulia (Lead IT & System Architect): Patch lulus pemeriksaan tipe TypeScript, tidak menimbulkan regresi, dan siap diterapkan.",
+      "Bintang: patch aman, nggak ada regresi, siap deploy.",
   };
 }

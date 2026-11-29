@@ -34,7 +34,7 @@ describe("Nexora Studio AI Employee System", () => {
     const workState = computeEmployeeShiftState(ibul, { hour: 14, minute: 0 });
     expect(workState.locationStatus).toBe("AT_OFFICE");
     expect(workState.effectiveStatus).toBe("WORKING");
-    expect(workState.currentMapPoint.x).toBe(50); // HQ SCBD coordinate (50, 50)
+    expect(workState.currentMapPoint.x).toBe(52); // HQ Kota Magelang coordinate
 
     // Jam 11:45 (sebelum 12:00) -> sedang berangkat (COMMUTING_TO_OFFICE)
     const commuteState = computeEmployeeShiftState(ibul, { hour: 11, minute: 45 });
@@ -45,6 +45,19 @@ describe("Nexora Studio AI Employee System", () => {
     const homeState = computeEmployeeShiftState(ibul, { hour: 23, minute: 0 });
     expect(homeState.locationStatus).toBe("AT_HOME");
     expect(homeState.currentMapPoint.x).toBe(ibul.homeLocation.x);
+  });
+
+  it("should answer work-status questions with the employee task", async () => {
+    const store = readLocalStore();
+    const angga = (store.aiEmployees || []).find((e) => e.nickname === "Angga")!;
+    const reply = await generateDirectEmployeeReply({
+      employee: angga,
+      ceoMessage: "apa yang kamu kerjakan",
+      recentHistory: [],
+    });
+
+    expect(reply).toContain(angga.currentTask);
+    expect(reply).not.toContain("Untuk distribusi");
   });
 
   it("should generate 1-on-1 chat response for an AI employee", async () => {

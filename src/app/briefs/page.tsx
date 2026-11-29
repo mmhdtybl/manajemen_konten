@@ -229,6 +229,11 @@ function BriefsContent() {
   }
 
   async function handleGenerateNow(brief: BriefTemplate) {
+    if (!brief.referenceImages || brief.referenceImages.length === 0) {
+      toast.error("Brief belum punya foto referensi. Edit brief lalu unggah foto produk/model.");
+      return;
+    }
+
     setGeneratingId(brief.id);
     const toastId = toast.loading(
       `AI sedang memproses ${brief.videosPerRun} video 9:16 dari "${brief.title}"...`

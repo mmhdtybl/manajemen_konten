@@ -46,14 +46,19 @@ export async function GET(req: NextRequest) {
         : null;
 
     const store = readLocalStore();
-    const employees = (store.aiEmployees || []).map((emp) => {
-      const shift = computeEmployeeShiftState(emp, overrideTime);
-      return {
-        ...emp,
-        locationStatus: shift.locationStatus,
-        effectiveStatus: shift.effectiveStatus,
-        shift,
-      };
+    // Satu profil lama yang rusak tidak boleh membuat seluruh peta kosong.
+    const employees = (store.aiEmployees || []).flatMap((emp) => {
+      try {
+        const shift = computeEmployeeShiftState(emp, overrideTime);
+        return [{
+          ...emp,
+          locationStatus: shift.locationStatus,
+          shift,
+        }];
+      } catch (error) {
+        console.error(`[office/status] profil ${emp.nickname} dilewati`, error);
+        return [];
+      }
     });
 
     const recentActivities = (store.employeeActivities || [])

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   getSupabaseAdminClient,
@@ -16,13 +16,22 @@ import { replizPublisher, maskApiKey } from "@/lib/publishers/repliz";
 
 const ConnectInputSchema = z.object({
   action: z
-    .enum(["TEST_CONNECTION", "SYNC_REPLIZ", "ADD_MANUAL", "TOGGLE_STATUS"])
+    .enum([
+      "TEST_CONNECTION",
+      "SYNC_REPLIZ",
+      "ADD_MANUAL",
+      "TOGGLE_STATUS",
+      "AUTHORIZE",
+      "CONNECT_OAUTH",
+    ])
     .default("SYNC_REPLIZ"),
   apiKey: z.string().optional(),
   provider: z.enum(["REPLIZ", "CUSTOM"]).default("REPLIZ"),
   platform: z.enum(["TIKTOK", "SHOPEE"]).optional(),
   accountName: z.string().optional(),
   externalAccountId: z.string().optional(),
+  redirect: z.string().url().optional(),
+  code: z.string().optional(),
   id: z.string().optional(),
   isConnected: z.boolean().optional(),
 });
@@ -114,6 +123,47 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(testResult, {
         status: testResult.connected ? 200 : 400,
       });
+    }
+
+    // 1b. OAuth langsung ke TikTok / Shopee lewat Repliz (Gold+)
+    if (data.action === "AUTHORIZE") {
+      if (!data.apiKey || !data.platform || !data.redirect) {
+        return NextResponse.json(
+          { error: "Key Repliz, platform, dan redirect wajib diisi" },
+          { status: 400 }
+        );
+      }
+      try {
+        const url = await replizPublisher.getAuthorizeUrl(
+          data.apiKey,
+          data.platform,
+          data.redirect
+        );
+        return NextResponse.json({ url });
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Gagal membuka otorisasi" },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (data.action === "CONNECT_OAUTH") {
+      if (!data.apiKey || !data.platform || !data.code) {
+        return NextResponse.json(
+          { error: "Key Repliz, platform, dan code wajib diisi" },
+          { status: 400 }
+        );
+      }
+      try {
+        await replizPublisher.connectAccount(data.apiKey, data.platform, data.code);
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Gagal menghubungkan akun" },
+          { status: 400 }
+        );
+      }
+      // lanjut ke sinkronisasi di bawah agar akun baru langsung muncul
     }
 
     const supabase = await getSupabaseAdminClient();
@@ -295,7 +345,7 @@ export async function POST(req: NextRequest) {
           ...store.connectedAccounts[idx],
           apiKey: data.apiKey,
           accountName: rem.accountName,
-          isConnected: true,
+          isConnected: rem.isConnected,
           updatedAt: now,
         };
         syncedLocal.push(store.connectedAccounts[idx]);
@@ -308,7 +358,7 @@ export async function POST(req: NextRequest) {
           accountName: rem.accountName,
           apiKey: data.apiKey,
           externalAccountId: rem.externalAccountId,
-          isConnected: true,
+          isConnected: rem.isConnected,
           createdAt: now,
           updatedAt: now,
         };
@@ -370,3 +420,4 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
+

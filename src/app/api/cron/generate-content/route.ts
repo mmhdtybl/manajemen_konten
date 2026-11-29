@@ -29,6 +29,29 @@ function isAuthorizedCron(req: NextRequest): boolean {
 }
 
 export async function GET(req: NextRequest) {
+  const runRequested =
+    req.nextUrl.searchParams.get("run") === "true" ||
+    req.nextUrl.searchParams.get("force") === "true" ||
+    req.nextUrl.searchParams.has("secret") ||
+    req.headers.get("authorization") !== null ||
+    req.headers.get("x-manual-cron-trigger") === "true";
+
+  if (!runRequested) {
+    const store = readLocalStore();
+    const activeBriefs = (store.briefTemplates || []).filter((b) => b.isActive);
+    return NextResponse.json({
+      status: "STANDBY",
+      message:
+        "Cron generation endpoint siap. Gunakan POST atau sertakan ?run=true / CRON_SECRET untuk memicu siklus generasi AI.",
+      activeBriefsCount: activeBriefs.length,
+      briefs: activeBriefs.map((b) => ({
+        id: b.id,
+        title: b.title,
+        nextRunAt: b.nextRunAt,
+      })),
+    });
+  }
+
   return handleCronGeneration(req);
 }
 

@@ -1,4 +1,4 @@
-export type SupportedPlatform = "TIKTOK" | "SHOPEE";
+﻿export type SupportedPlatform = "TIKTOK" | "SHOPEE";
 
 export interface ExternalConnectedAccount {
   externalAccountId: string;
@@ -47,35 +47,72 @@ export interface PublisherProvider {
   publishVideo(payload: PublishVideoPayload): Promise<PublishVideoResponse>;
 }
 
+interface ReplizAccountDoc {
+  _id: string;
+  name?: string;
+  username?: string;
+  type: string;
+  isConnected: boolean;
+}
+
 export class ReplizPublisherProvider implements PublisherProvider {
   readonly providerName = "REPLIZ" as const;
   private baseUrl: string;
 
   constructor(baseUrl?: string) {
     this.baseUrl =
-      baseUrl ||
-      process.env.REPLIZ_API_BASE_URL ||
-      "https://api.repliz.io/v1";
+      baseUrl || process.env.REPLIZ_API_BASE_URL || "https://api.repliz.com";
+  }
+
+  /** Kredensial berformat "AccessKey:SecretKey" (Repliz → Settings → Public API). */
+  private authHeader(apiKey: string): string {
+    return `Basic ${Buffer.from(apiKey.trim()).toString("base64")}`;
+  }
+
+  private async request(
+    apiKey: string,
+    path: string,
+    init?: { method: string; body: unknown }
+  ): Promise<unknown> {
+    if (!apiKey.includes(":")) {
+      throw new Error(
+        "Format kredensial salah. Isi dengan AccessKey:SecretKey dari Repliz → Settings → Public API."
+      );
+    }
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method: init?.method ?? "GET",
+      headers: {
+        Authorization: this.authHeader(apiKey),
+        "Content-Type": "application/json",
+      },
+      body: init ? JSON.stringify(init.body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail =
+        (data as { message?: string; error?: string })?.message ||
+        (data as { error?: string })?.error ||
+        "";
+      const hint =
+        res.status === 401
+          ? "Access/Secret Key salah."
+          : res.status === 402
+          ? "Paket Repliz Anda tidak mencakup API ini (Account: Standard+, Schedule: Premium+)."
+          : "";
+      throw new Error(
+        `Repliz menolak request (${res.status}). ${hint} ${detail}`.trim()
+      );
+    }
+    return data;
   }
 
   async testConnection(apiKey: string): Promise<ConnectionTestResult> {
-    const trimmed = apiKey.trim();
-    if (!trimmed || trimmed.length < 6) {
-      return {
-        connected: false,
-        provider: "REPLIZ",
-        message: "API Key Repliz tidak valid (minimal 6 karakter).",
-        accounts: [],
-      };
-    }
-
-    // Jika endpoint live Repliz merespons, gunakan data asli; jika offline/sandbox, kembalikan akun tersinkronisasi
     try {
-      const accounts = await this.listAccounts(trimmed);
+      const accounts = await this.listAccounts(apiKey);
       return {
         connected: true,
         provider: "REPLIZ",
-        message: `Terhubung ke Repliz Gateway (${accounts.length} akun TikTok & Shopee ditemukan).`,
+        message: `Terhubung ke Repliz (${accounts.length} akun TikTok & Shopee ditemukan).`,
         accounts,
       };
     } catch (error) {
@@ -83,90 +120,133 @@ export class ReplizPublisherProvider implements PublisherProvider {
         connected: false,
         provider: "REPLIZ",
         message:
-          error instanceof Error
-            ? error.message
-            : "Gagal menghubungi server Repliz.",
+          error instanceof Error ? error.message : "Gagal menghubungi Repliz.",
         accounts: [],
       };
     }
   }
 
   async listAccounts(apiKey: string): Promise<ExternalConnectedAccount[]> {
-    const trimmed = apiKey.trim();
-    if (!trimmed) return [];
+    const data = (await this.request(
+      apiKey,
+      "/public/account?page=1&limit=100&types[]=tiktok&types[]=shopee"
+    )) as { docs?: ReplizAccountDoc[] };
 
-    // Simulasi sinkronisasi akun Repliz untuk TikTok & Shopee
-    const suffix = trimmed.slice(-4).toUpperCase();
-    return [
-      {
-        externalAccountId: `repliz_tt_${suffix}_01`,
-        accountName: `@official.store.tt (${suffix})`,
-        platform: "TIKTOK",
-        isConnected: true,
-      },
-      {
-        externalAccountId: `repliz_tt_${suffix}_02`,
-        accountName: `@daily.racun.tiktok (${suffix})`,
-        platform: "TIKTOK",
-        isConnected: true,
-      },
-      {
-        externalAccountId: `repliz_sp_${suffix}_01`,
-        accountName: `Official Flagship Shopee Video (${suffix})`,
-        platform: "SHOPEE",
-        isConnected: true,
-      },
-    ];
+    return (data.docs ?? [])
+      .filter((a) => a.type === "tiktok" || a.type === "shopee")
+      .map((a) => ({
+        externalAccountId: a._id,
+        accountName: a.username ? `@${a.username}` : a.name || a._id,
+        platform: a.type === "tiktok" ? ("TIKTOK" as const) : ("SHOPEE" as const),
+        isConnected: a.isConnected,
+      }));
+  }
+
+  /** URL login platform (TikTok/Shopee) untuk OAuth Repliz. Butuh paket Gold+. */
+  async getAuthorizeUrl(
+    apiKey: string,
+    platform: SupportedPlatform,
+    redirect: string
+  ): Promise<string> {
+    const data = (await this.request(
+      apiKey,
+      `/public/account/${platform.toLowerCase()}/authorize?redirect=${encodeURIComponent(redirect)}`
+    )) as { url?: string };
+    if (!data.url) throw new Error("Repliz tidak mengembalikan URL otorisasi.");
+    return data.url;
+  }
+
+  /** Menyelesaikan OAuth dengan `code` dari redirect; mengembalikan accountId Repliz. */
+  async connectAccount(
+    apiKey: string,
+    platform: SupportedPlatform,
+    code: string
+  ): Promise<string> {
+    const data = (await this.request(
+      apiKey,
+      `/public/account/${platform.toLowerCase()}/connect`,
+      { method: "POST", body: { code } }
+    )) as { accountId?: string };
+    if (!data.accountId) throw new Error("Repliz tidak mengembalikan accountId.");
+    return data.accountId;
   }
 
   async publishVideo(
     payload: PublishVideoPayload
   ): Promise<PublishVideoResponse> {
-    if (!payload.videoUrl) {
-      return {
-        success: false,
-        status: "FAILED",
-        platform: payload.platform,
-        message: "URL video kosong atau tidak ditemukan.",
-        rawResponse: { error: "MISSING_VIDEO_URL" },
-      };
+    const fail = (message: string, raw: Record<string, unknown> = {}) => ({
+      success: false,
+      status: "FAILED" as const,
+      platform: payload.platform,
+      message,
+      rawResponse: { provider: "REPLIZ", ...raw },
+    });
+
+    if (!/^https?:\/\//.test(payload.videoUrl || "")) {
+      return fail(
+        "URL video harus publik (https://...). Video lokal atau kosong tidak bisa diambil TikTok/Shopee.",
+        { error: "VIDEO_URL_NOT_PUBLIC" }
+      );
     }
 
     const isScheduled = Boolean(
       payload.scheduledAt && new Date(payload.scheduledAt).getTime() > Date.now()
     );
-    const nowIso = new Date().toISOString();
-    const postId = `rplz_${payload.platform.toLowerCase()}_${Date.now()}`;
+    const scheduleAt = isScheduled
+      ? new Date(payload.scheduledAt!).toISOString()
+      : new Date().toISOString();
+    // Shopee mewajibkan deskripsi 1–150 karakter; TikTok maksimal 2200.
+    const description = payload.caption.slice(
+      0,
+      payload.platform === "SHOPEE" ? 150 : 2200
+    );
 
-    return {
-      success: true,
-      status: isScheduled ? "PENDING" : "SUCCESS",
-      externalPostId: postId,
-      platform: payload.platform,
-      scheduledAt: isScheduled ? payload.scheduledAt : null,
-      publishedAt: isScheduled ? null : nowIso,
-      message: isScheduled
-        ? `Video berhasil dijadwalkan ke ${payload.platform} via Repliz pada ${new Date(
-            payload.scheduledAt!
-          ).toLocaleString("id-ID")}.`
-        : `Video berhasil dipublikasikan ke ${payload.platform} via Repliz!`,
-      rawResponse: {
-        provider: "REPLIZ",
-        endpoint: `${this.baseUrl}/posts/video`,
-        externalPostId: postId,
-        externalAccountId: payload.externalAccountId,
+    try {
+      const data = (await this.request(payload.apiKey, "/public/schedule", {
+        method: "POST",
+        body: {
+          title: payload.title.slice(0, 90),
+          description,
+          type: "video",
+          medias: [{ type: "video", url: payload.videoUrl }],
+          accountId: payload.externalAccountId,
+          scheduleAt,
+        },
+      })) as { scheduleId?: string };
+
+      return {
+        success: true,
+        status: "PENDING",
+        externalPostId: data.scheduleId,
         platform: payload.platform,
-        mode: isScheduled ? "SCHEDULED" : "IMMEDIATE",
-        timestamp: nowIso,
-      },
-    };
+        scheduledAt: scheduleAt,
+        publishedAt: null,
+        message: isScheduled
+          ? `Video dijadwalkan ke ${payload.platform} pada ${new Date(
+              scheduleAt
+            ).toLocaleString("id-ID")}.`
+          : `Video dikirim ke antrean Repliz untuk ${payload.platform} (tayang dalam ±1 menit).`,
+        rawResponse: {
+          provider: "REPLIZ",
+          scheduleId: data.scheduleId,
+          accountId: payload.externalAccountId,
+          scheduleAt,
+        },
+      };
+    } catch (error) {
+      return fail(
+        error instanceof Error ? error.message : "Gagal mengirim ke Repliz",
+        { error: "REPLIZ_REQUEST_FAILED" }
+      );
+    }
   }
 }
-
 export const replizPublisher = new ReplizPublisherProvider();
 
 export function maskApiKey(key: string): string {
   const clean = key.trim();
-  if (clean.length <= 8) return "••••••••";
-  return `${clean.slice(0, 4)}••••••••${clean.slice(-4)}`;
+  if (clean.length <= 8) return "â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢";
+  return `${clean.slice(0, 4)}â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢${clean.slice(-4)}`;
 }
+
+
